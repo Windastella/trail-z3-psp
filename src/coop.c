@@ -316,9 +316,10 @@ void Coop_DrawMarkers(uint8 *pixels, int pitch, int width, int height) {
     x = IntMin(width - 5, IntMax(4, x));
     y = IntMin(height - 5, IntMax(0, y));
     for (int j = 0; j < 4; j++) {
-      uint32 *row = (uint32 *)(pixels + pitch * (y + j));
+      ScreenPixel *row = (ScreenPixel *)(pixels + pitch * (y + j));
+      ScreenPixel color = PackRGBColor(i ? 0xff66cc66 : 0xffffddff);
       for (int dx = j - 3; dx <= 3 - j; dx++)
-        row[x + dx] = i ? 0xff66cc66 : 0xffffddff;
+        row[x + dx] = color;
     }
   }
 }

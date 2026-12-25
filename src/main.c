@@ -243,8 +243,8 @@ static bool SdlRenderer_Init(SDL_Window *window) {
   int tex_mult = (g_ppu_render_flags & kPpuRenderFlags_4x4Mode7) ? 4 : 1;
 #ifdef PSP
   // The PSP renderer only supports BGR565/ABGR1555/ABGR4444/ABGR8888 textures.
-  // snes/ppu.c packs pixels in ABGR order on PSP to match ABGR8888.
-  Uint32 texture_format = SDL_PIXELFORMAT_ABGR8888;
+  // ABGR1555 matches the PPU's native 5-bit channels and halves bandwidth.
+  Uint32 texture_format = SDL_PIXELFORMAT_ABGR1555;
 #else
   Uint32 texture_format = SDL_PIXELFORMAT_ARGB8888;
 #endif
@@ -269,8 +269,9 @@ static void SdlRenderer_BeginDraw(int width, int height, uint8 **pixels, int *pi
     printf("Failed to lock texture: %s\n", SDL_GetError());
     return;
   }
-  // Renderers write 32-bit pixels; MIPS faults on unaligned word accesses.
-  assert(*pixels != NULL && ((uintptr_t)*pixels & 3) == 0 && (*pitch & 3) == 0);
+  // Renderers write ScreenPixel words; MIPS faults on unaligned accesses.
+  assert(*pixels != NULL && ((uintptr_t)*pixels & (kScreenPixelBytes - 1)) == 0 &&
+         (*pitch & (kScreenPixelBytes - 1)) == 0);
 }
 
 static void SdlRenderer_EndDraw() {
@@ -338,6 +339,11 @@ int main(int argc, char** argv) {
   g_config.enhanced_mode7 = false;
   // The PSP SDL renderer waits for vblank when presenting; don't sleep twice.
   g_config.disable_frame_delay = true;
+  // PSP cannot afford the legacy per-pixel renderer; always use the row renderer.
+  g_config.new_renderer = true;
+  // Restore the SNES 32-sprite/34-sliver scanline limits. Removing them is a
+  // PC-only enhancement that multiplies software-render cost on busy lines.
+  g_config.no_sprite_limits = false;
 #endif
   g_snes_width = (g_config.extended_aspect_ratio * 2 + 256);
   g_snes_height = (g_config.extend_y ? 240 : 224);
@@ -456,8 +462,14 @@ int main(int argc, char** argv) {
     g_config.autosave = false;
     g_config.enable_msu = false;
     g_config.language = NULL;
+#ifdef PSP
+    // Keep the SNES scanline sprite limits (see the PSP config override above).
+    g_ppu_render_flags = kPpuRenderFlags_NewRenderer |
+                         (g_config.extend_y ? kPpuRenderFlags_Height240 : 0);
+#else
     g_ppu_render_flags = kPpuRenderFlags_NewRenderer | kPpuRenderFlags_NoSpriteLimits |
                          (g_config.extend_y ? kPpuRenderFlags_Height240 : 0);
+#endif
     fprintf(stderr, "Starting game as %s with %s\n",
             launched.role == kSessionRole_Host ? "host" : "guest",
             launched.peer_name[0] ? launched.peer_name : "peer");
@@ -686,12 +698,13 @@ static void RenderDigit(uint8 *dst, size_t pitch, int digit, uint32 color, bool 
     0x3e, 0x63, 0x63, 0x63, 0x7e, 0x60, 0x60, 0x60, 0x30, 0x1e,
   };
   const uint8 *p = kFont + digit * 10;
+  ScreenPixel c = PackRGBColor(color);
   if (!big) {
     for (int y = 0; y < 10; y++, dst += pitch) {
       int v = *p++;
       for (int x = 0; v; x++, v >>= 1) {
         if (v & 1)
-          ((uint32 *)dst)[x] = color;
+          *(ScreenPixel *)(dst + x * kScreenPixelBytes) = c;
       }
     }
   } else {
@@ -699,8 +712,11 @@ static void RenderDigit(uint8 *dst, size_t pitch, int digit, uint32 color, bool 
       int v = *p++;
       for (int x = 0; v; x++, v >>= 1) {
         if (v & 1) {
-          ((uint32 *)dst)[x * 2 + 1] = ((uint32 *)dst)[x * 2] = color;
-          ((uint32 *)(dst+pitch))[x * 2 + 1] = ((uint32 *)(dst + pitch))[x * 2] = color;
+          *(ScreenPixel *)(dst + (x * 2 + 1) * kScreenPixelBytes) = c;
+          *(ScreenPixel *)(dst + x * 2 * kScreenPixelBytes) = c;
+          uint8 *dst2 = dst + pitch;
+          *(ScreenPixel *)(dst2 + (x * 2 + 1) * kScreenPixelBytes) = c;
+          *(ScreenPixel *)(dst2 + x * 2 * kScreenPixelBytes) = c;
         }
       }
     }
@@ -709,12 +725,12 @@ static void RenderDigit(uint8 *dst, size_t pitch, int digit, uint32 color, bool 
 
 static void RenderNumber(uint8 *dst, size_t pitch, int n, bool big) {
   char buf[32], *s;
-  int i;
+  int x = 2;
   sprintf(buf, "%d", n);
-  for (s = buf, i = 2 * 4; *s; s++, i += 8 * 4)
-    RenderDigit(dst + ((pitch + i + 4) << big), pitch, *s - '0', 0x404040, big);
-  for (s = buf, i = 2 * 4; *s; s++, i += 8 * 4)
-    RenderDigit(dst + (i << big), pitch, *s - '0', 0xffffff, big);
+  for (s = buf; *s; s++, x += 8)
+    RenderDigit(dst + ((pitch + (x + 1) * kScreenPixelBytes) << big), pitch, *s - '0', 0x404040, big);
+  for (s = buf, x = 2; *s; s++, x += 8)
+    RenderDigit(dst + ((x * kScreenPixelBytes) << big), pitch, *s - '0', 0xffffff, big);
 }
 
 static void HandleCommand_Locked(uint32 j, bool pressed);

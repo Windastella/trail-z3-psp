@@ -37,6 +37,21 @@ typedef uint32 Unaligned32 __attribute__((aligned(1), may_alias));
 #define FORCEINLINE inline
 #define NOINLINE
 
+#ifdef PSP
+// PHAT: PSP GU textures are faster as 16-bit ABGR1555. PPU colors use 5-bit
+// channels natively, so the software renderer can write them directly.
+typedef uint16_t ScreenPixel;
+enum { kScreenPixelBytes = 2 };
+static FORCEINLINE ScreenPixel PackRGBColor(uint32 rgb) {
+  uint32 r = (rgb >> 16) & 0xff, g = (rgb >> 8) & 0xff, b = rgb & 0xff;
+  return (ScreenPixel)(0x8000 | (r >> 3) | ((g >> 3) << 5) | ((b >> 3) << 10));
+}
+#else
+typedef uint32_t ScreenPixel;
+enum { kScreenPixelBytes = 4 };
+static FORCEINLINE ScreenPixel PackRGBColor(uint32 rgb) { return rgb; }
+#endif
+
 #ifdef _DEBUG
 #define kDebugFlag 1
 #else

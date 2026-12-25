@@ -25,9 +25,14 @@ typedef struct BgLayer {
 
 enum {
   kPpuXPixels = 256 + kPpuExtraLeftRight * 2,
+  kPpuTileCacheSize = 512,
 };
 
 typedef uint16_t PpuZbufType;
+
+typedef struct PpuTileCacheEnt {
+  uint32_t key, fwd, rev;
+} PpuTileCacheEnt;
 
 typedef struct PpuPixelPrioBufs {
   // This holds the prio in the upper 8 bits and the color in the lower 8 bits.
@@ -121,11 +126,25 @@ struct Ppu {
   uint8_t brightnessMultHalf[32 * 2];
   uint16_t cgram[0x100];
   uint8_t mosaicModulo[kPpuXPixels];
-  uint32_t colorMapRgb[256];
   PpuPixelPrioBufs bgBuffers[2];
   PpuPixelPrioBufs objBuffer;
   uint16_t vram[0x8000];
-  uint32_t halfAddRgb[256];
+  ScreenPixel colorMap[256];
+  ScreenPixel halfAdd[256];
+  // Precomputed fixed-color/no-subscreen blend result indexed by
+  // [clip_mask][layer][cgram_index]. See PpuBuildBlendMap.
+  ScreenPixel blendMap[2][8][256];
+  uint32_t paletteVersion;
+  uint32_t colorMapPaletteVersion;
+  uint32_t blendPaletteVersion;
+  uint32_t blendConfigKey;
+  bool colorMapValid;
+  bool blendMapValid;
+  // Per-frame cache of expanded tile rows, keyed by VRAM address and depth.
+  PpuTileCacheEnt tileCache[kPpuTileCacheSize];
+  uint16_t tileCacheGen;
+  uint32_t halfAddKey;
+  bool halfAddValid;
   uint8_t halfAddIndex;
   uint8_t activeSprites[128];
   int activeSpriteCount;

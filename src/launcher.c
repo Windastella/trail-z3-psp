@@ -16,11 +16,10 @@
 #include <sys/wait.h>
 #endif
 
+#define RGB(r, g, b) ((uint32)(r) << 16 | (uint32)(g) << 8 | (uint32)(b))
 #ifdef PSP
-#define RGB(r, g, b) ((uint32)(b) << 16 | (uint32)(g) << 8 | (uint32)(r))
 #define kRomExpectedPath "ms0:/roms/zelda3.sfc"
 #else
-#define RGB(r, g, b) ((uint32)(r) << 16 | (uint32)(g) << 8 | (uint32)(b))
 #define kRomExpectedPath "roms/zelda3.sfc"
 #endif
 #define kAssetExpectedPath "zelda3_assets.dat"
@@ -77,7 +76,7 @@ enum {
 
 static void PutPixel(LauncherCtx *ctx, uint8 *px, int pitch, int x, int y, uint32 color) {
   if (px != NULL && (unsigned)x < (unsigned)ctx->w && (unsigned)y < (unsigned)ctx->h)
-    *(uint32 *)(px + y * pitch + x * 4) = color;
+    *(ScreenPixel *)(px + y * pitch + x * kScreenPixelBytes) = PackRGBColor(color);
 }
 
 static void FillRect(LauncherCtx *ctx, uint8 *px, int pitch, int x, int y, int w, int h, uint32 color) {
@@ -85,10 +84,11 @@ static void FillRect(LauncherCtx *ctx, uint8 *px, int pitch, int x, int y, int w
     return;
   int x0 = IntMax(x, 0), y0 = IntMax(y, 0);
   int x1 = IntMin(x + w, ctx->w), y1 = IntMin(y + h, ctx->h);
+  ScreenPixel pixel = PackRGBColor(color);
   for (int yy = y0; yy < y1; yy++) {
-    uint32 *dst = (uint32 *)(px + yy * pitch);
+    ScreenPixel *dst = (ScreenPixel *)(px + yy * pitch);
     for (int xx = x0; xx < x1; xx++)
-      dst[xx] = color;
+      dst[xx] = pixel;
   }
 }
 

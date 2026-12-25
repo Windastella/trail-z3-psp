@@ -18,7 +18,7 @@ static const int rateValues[32] = {
   10, 8, 6, 5, 4, 3, 2, 1
 };
 
-static const int gaussValues[512] = {
+static const uint16_t gaussValues[512] = {
   0x000, 0x000, 0x000, 0x000, 0x000, 0x000, 0x000, 0x000, 0x000, 0x000, 0x000, 0x000, 0x000, 0x000, 0x000, 0x000,
   0x001, 0x001, 0x001, 0x001, 0x001, 0x001, 0x001, 0x001, 0x001, 0x001, 0x001, 0x002, 0x002, 0x002, 0x002, 0x002,
   0x002, 0x002, 0x003, 0x003, 0x003, 0x003, 0x003, 0x004, 0x004, 0x004, 0x004, 0x004, 0x005, 0x005, 0x005, 0x005,
@@ -134,10 +134,13 @@ void dsp_cycle(Dsp* dsp) {
   int totalR = 0;
   for(int i = 0; i < 8; i++) {
     dsp_cycleChannel(dsp, i);
-    totalL += (dsp->channel[i].sampleOut * dsp->channel[i].volumeL) >> 6;
-    totalR += (dsp->channel[i].sampleOut * dsp->channel[i].volumeR) >> 6;
-    totalL = totalL < -0x8000 ? -0x8000 : (totalL > 0x7fff ? 0x7fff : totalL); // clamp 16-bit
-    totalR = totalR < -0x8000 ? -0x8000 : (totalR > 0x7fff ? 0x7fff : totalR); // clamp 16-bit
+    int out = dsp->channel[i].sampleOut;
+    if(out != 0) {
+      totalL += (out * dsp->channel[i].volumeL) >> 6;
+      totalR += (out * dsp->channel[i].volumeR) >> 6;
+      totalL = totalL < -0x8000 ? -0x8000 : (totalL > 0x7fff ? 0x7fff : totalL); // clamp 16-bit
+      totalR = totalR < -0x8000 ? -0x8000 : (totalR > 0x7fff ? 0x7fff : totalR); // clamp 16-bit
+    }
   }
   totalL = (totalL * dsp->masterVolumeL) >> 7;
   totalR = (totalR * dsp->masterVolumeR) >> 7;
@@ -169,19 +172,21 @@ static void dsp_handleEcho(Dsp* dsp, int* outputL, int* outputR) {
     dsp->apu_ram[(adr + 2) & 0xffff] + (dsp->apu_ram[(adr + 3) & 0xffff] << 8)
   );
   dsp->firBufferR[dsp->firBufferIndex] >>= 1;
-  // calculate FIR-sum
+  // calculate FIR-sum (only needed when echo output or feedback is active)
   int sumL = 0, sumR = 0;
-  for(int i = 0; i < 8; i++) {
-    sumL += (dsp->firBufferL[(dsp->firBufferIndex + i + 1) & 0x7] * dsp->firValues[i]) >> 6;
-    sumR += (dsp->firBufferR[(dsp->firBufferIndex + i + 1) & 0x7] * dsp->firValues[i]) >> 6;
-    if(i == 6) {
-      // clip to 16-bit before last addition
-      sumL = ((int16_t) (sumL & 0xffff)); // clip 16-bit
-      sumR = ((int16_t) (sumR & 0xffff)); // clip 16-bit
+  if(dsp->echoVolumeL != 0 || dsp->echoVolumeR != 0 || dsp->feedbackVolume != 0) {
+    for(int i = 0; i < 8; i++) {
+      sumL += (dsp->firBufferL[(dsp->firBufferIndex + i + 1) & 0x7] * dsp->firValues[i]) >> 6;
+      sumR += (dsp->firBufferR[(dsp->firBufferIndex + i + 1) & 0x7] * dsp->firValues[i]) >> 6;
+      if(i == 6) {
+        // clip to 16-bit before last addition
+        sumL = ((int16_t) (sumL & 0xffff)); // clip 16-bit
+        sumR = ((int16_t) (sumR & 0xffff)); // clip 16-bit
+      }
     }
+    sumL = sumL < -0x8000 ? -0x8000 : (sumL > 0x7fff ? 0x7fff : sumL); // clamp 16-bit
+    sumR = sumR < -0x8000 ? -0x8000 : (sumR > 0x7fff ? 0x7fff : sumR); // clamp 16-bit
   }
-  sumL = sumL < -0x8000 ? -0x8000 : (sumL > 0x7fff ? 0x7fff : sumL); // clamp 16-bit
-  sumR = sumR < -0x8000 ? -0x8000 : (sumR > 0x7fff ? 0x7fff : sumR); // clamp 16-bit
   // modify output with sum
   int outL = *outputL + ((sumL * dsp->echoVolumeL) >> 7);
   int outR = *outputR + ((sumR * dsp->echoVolumeR) >> 7);
@@ -190,7 +195,7 @@ static void dsp_handleEcho(Dsp* dsp, int* outputL, int* outputR) {
   // get echo input
   int inL = 0, inR = 0;
   for(int i = 0; i < 8; i++) {
-    if(dsp->channel[i].echoEnable) {
+    if(dsp->channel[i].echoEnable && dsp->channel[i].sampleOut != 0) {
       inL += (dsp->channel[i].sampleOut * dsp->channel[i].volumeL) >> 6;
       inR += (dsp->channel[i].sampleOut * dsp->channel[i].volumeR) >> 6;
       inL = inL < -0x8000 ? -0x8000 : (inL > 0x7fff ? 0x7fff : inL); // clamp 16-bit
@@ -222,65 +227,52 @@ static void dsp_handleEcho(Dsp* dsp, int* outputL, int* outputR) {
 }
 
 static void dsp_cycleChannel(Dsp* dsp, int ch) {
+  DspChannel *c = &dsp->channel[ch];
   // handle pitch counter
-  uint16_t pitch = dsp->channel[ch].pitch;
-  if(ch > 0 && dsp->channel[ch].pitchModulation) {
+  uint16_t pitch = c->pitch;
+  if(ch > 0 && c->pitchModulation) {
     int factor = (dsp->channel[ch - 1].sampleOut >> 4) + 0x400;
     pitch = (pitch * factor) >> 10;
     if(pitch > 0x3fff) pitch = 0x3fff;
   }
-  int newCounter = dsp->channel[ch].pitchCounter + pitch;
+  int newCounter = c->pitchCounter + pitch;
   if(newCounter > 0xffff) {
     // next sample
     dsp_decodeBrr(dsp, ch);
   }
-  dsp->channel[ch].pitchCounter = newCounter;
-  int16_t sample = 0;
-  if(dsp->channel[ch].useNoise) {
-    sample = dsp->noiseSample;
-  } else {
-    sample = dsp_getSample(dsp, ch, dsp->channel[ch].pitchCounter >> 12, (dsp->channel[ch].pitchCounter >> 4) & 0xff);
-  }
-#if !MY_CHANGES
-  if(dsp->evenCycle) {
-    // handle keyon/off (every other cycle)
-    if(dsp->channel[ch].keyOff) {
-      // go to release
-      dsp->channel[ch].adsrState = 4;
-    } else if(dsp->channel[ch].keyOn) {
-      dsp->channel[ch].keyOn = false;
-      // restart current sample
-      dsp->channel[ch].previousFlags = 0;
-      uint16_t samplePointer = dsp->dirPage + 4 * dsp->channel[ch].srcn;
-      dsp->channel[ch].decodeOffset = dsp->apu_ram[samplePointer];
-      dsp->channel[ch].decodeOffset |= dsp->apu_ram[(samplePointer + 1) & 0xffff] << 8;
-      memset(dsp->channel[ch].decodeBuffer, 0, sizeof(dsp->channel[ch].decodeBuffer));
-      dsp->channel[ch].gain = 0;
-      dsp->channel[ch].adsrState = dsp->channel[ch].useGain ? 3 : 0;
-    }
-  }
-#endif
+  c->pitchCounter = newCounter;
   // handle reset
   if(dsp->reset) {
-    dsp->channel[ch].adsrState = 4;
-    dsp->channel[ch].gain = 0;
+    c->adsrState = 4;
+    c->gain = 0;
   }
   // handle envelope/adsr
-  bool doingDirectGain = dsp->channel[ch].adsrState != 4 && dsp->channel[ch].useGain && dsp->channel[ch].directGain;
-  uint16_t rate = dsp->channel[ch].adsrState == 4 ? 0 : dsp->channel[ch].adsrRates[dsp->channel[ch].adsrState];
-  if(dsp->channel[ch].adsrState != 4 && !doingDirectGain && rate != 0) {
-    dsp->channel[ch].rateCounter++;
+  bool doingDirectGain = c->adsrState != 4 && c->useGain && c->directGain;
+  uint16_t rate = c->adsrState == 4 ? 0 : c->adsrRates[c->adsrState];
+  if(c->adsrState != 4 && !doingDirectGain && rate != 0) {
+    c->rateCounter++;
   }
-  if(dsp->channel[ch].adsrState == 4 || (!doingDirectGain && dsp->channel[ch].rateCounter >= rate && rate != 0)) {
-    if(dsp->channel[ch].adsrState != 4) dsp->channel[ch].rateCounter = 0;
+  // A released channel whose gain already reached zero stays silent; skip the
+  // gain update and the expensive interpolation multiply for it.
+  if((c->adsrState == 4 && c->gain != 0) ||
+     (c->adsrState != 4 && !doingDirectGain && rate != 0 && c->rateCounter >= rate)) {
+    if(c->adsrState != 4) c->rateCounter = 0;
     dsp_handleGain(dsp, ch);
   }
-  if(doingDirectGain) dsp->channel[ch].gain = dsp->channel[ch].gainValue;
+  if(doingDirectGain) c->gain = c->gainValue;
   // set outputs
-  dsp->ram[(ch << 4) | 8] = dsp->channel[ch].gain >> 4;
-  sample = (sample * dsp->channel[ch].gain) >> 11;
+  dsp->ram[(ch << 4) | 8] = c->gain >> 4;
+  int16_t sample = 0;
+  if(c->gain != 0) {
+    if(c->useNoise) {
+      sample = dsp->noiseSample;
+    } else {
+      sample = dsp_getSample(dsp, ch, c->pitchCounter >> 12, (c->pitchCounter >> 4) & 0xff);
+    }
+    sample = (sample * c->gain) >> 11;
+  }
   dsp->ram[(ch << 4) | 9] = sample >> 7;
-  dsp->channel[ch].sampleOut = sample;
+  c->sampleOut = sample;
 }
 
 static void dsp_handleGain(Dsp* dsp, int ch) {
