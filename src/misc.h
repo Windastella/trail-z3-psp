@@ -40,6 +40,7 @@ void LoadDungeonRoomRebuildHUD();
 void Module_Unknown0();
 void Module_Unknown1();
 void Module_MainRouting();
+void NMI_PreparePlayerGraphics(void);
 void NMI_PrepareSprites();
 void Sound_LoadIntroSongBank();
 void LoadOverworldSongs();

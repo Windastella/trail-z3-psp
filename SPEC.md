@@ -128,6 +128,13 @@ Use a small C menu with SDL2 input and bitmap text. The existing game already po
 
 One PSP hosts a game. A second PSP discovers and joins it over PSP Ad Hoc without an access point. Each player controls their own character. Both systems must show the same active area, both characters, and the same shared world changes. The host confirms shared state and resolves competing transitions.
 
+### Progress and equipment
+
+- Both devices use the host's SRAM and file selection. Only the host writes progress to disk. A guest never imports their own progression, writes the host's save to their device, or changes their local save.
+- Acquisitions, permanent upgrades, health, magic, and consumables belong to the party. Each player independently selects tools, bottle slots, and optional button assignments from the shared inventory. Local HUDs show their own selected tool. Changing rooms preserves the selections.
+- Normal gameplay uses synchronized input ticks. The guest requests each tick with its input. The host sends its input and confirms the prior party state. Retransmissions reuse the same sequence and reply. The next request acknowledges the previous step. Both simulations evaluate the same host-first control order. A timeout or disagreement ends the session.
+- The current implementation shares a camera and one inventory screen. The player who opens the inventory controls that screen. The host handles file selection and story prompts. Full campaign coverage remains a test goal.
+
 ## Area transitions
 
 A transition is any event that moves play to a different room, screen, map, or world. Examples include doors, stairs, overworld boundaries, warps, and scripted transfers. Ordinary camera movement within an area does not count.
@@ -159,6 +166,8 @@ Exercise launcher states on Linux with simulated peers. Verify real Ad Hoc behav
 | Guest joins and leaves before launch | Start stays disabled until Ready. Leaving clears readiness and reopens the slot. |
 | Start co-op | Both peers enter the same initial state exactly once. The launch button does not trigger a gameplay action. |
 | Connection failure | Simulate a timeout or incompatible peer. Verify the error, retry, and return to offline play. |
+| Save ownership and loadouts | Start with different local saves. Select the host’s file. Equip a bow and a boomerang independently, change areas, and verify both selections persist. Check that the guest save is unchanged after leaving. |
+| Packet loss | Drop a save chunk and an input response, then duplicate a request. Both peers must resume on the same tick without applying an input twice. |
 | Ad Hoc session | The guest finds and joins the host without a router. Both players can move independently and see each other. |
 | Guest enters stairs while host is across the room | Both arrive at the guest's stair landing on the same floor and coordinates. |
 | Host crosses a screen boundary while guest stays behind | Both arrive together at the host's entry point. |

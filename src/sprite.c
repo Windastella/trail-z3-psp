@@ -1,3 +1,4 @@
+#include "coop.h"
 #include "sprite.h"
 #include "dungeon.h"
 #include "hud.h"
@@ -2521,9 +2522,12 @@ void Sprite_Func3(int k) {  // 86efda
 }
 
 bool Sprite_CheckDamageToLink(int k) {  // 86f145
-  if (link_disable_sprite_damage)
-    return false;
-  return Sprite_CheckDamageToPlayer_1(k);
+  bool hit = !link_disable_sprite_damage && Sprite_CheckDamageToPlayer_1(k);
+  if (!hit && coop_role && Coop_EnterGuest()) {
+    hit = !link_disable_sprite_damage && Sprite_CheckDamageToPlayer_1(k);
+    Coop_LeaveGuest();
+  }
+  return hit;
 }
 
 bool Sprite_CheckDamageToPlayer_1(int k) {  // 86f14a
@@ -2636,7 +2640,17 @@ bool Sprite_ReturnIfLiftedPermissive(int k) {  // 86f257
   }
 }
 
-uint8 Sprite_CheckDamageFromLink(int k) {  // 86f2b4
+static uint8 CheckOnePlayerAttack(int k);
+uint8 Sprite_CheckDamageFromLink(int k) {
+  uint8 result = CheckOnePlayerAttack(k);
+  if (!result && coop_role && Coop_EnterGuest()) {
+    result = CheckOnePlayerAttack(k);
+    Coop_LeaveGuest();
+  }
+  return result;
+}
+
+static uint8 CheckOnePlayerAttack(int k) {  // 86f2b4
   if (sprite_hit_timer[k] & 0x80 || sprite_floor[k] != link_is_on_lower_level || player_oam_y_offset == 0x80)
     return 0;
 

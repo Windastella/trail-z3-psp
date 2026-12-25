@@ -325,7 +325,7 @@ void Module_MainRouting() {  // 8080b5
   kMainRouting[main_module_index]();
 }
 
-void NMI_PrepareSprites() {  // 8085fc
+void NMI_PreparePlayerGraphics(void) {  // 8085fc
   static const uint16 kLinkDmaSources1[303] = {
     0x8080, 0x8080, 0x8080, 0x8080, 0x8080, 0x8040, 0x8040, 0x8040, 0x8040, 0x8040, 0x8000, 0x8000, 0x8000, 0x8000, 0x8000, 0x8000,
     0x9440, 0x8080, 0x8080, 0x8080, 0x9400, 0x8040, 0x80c0, 0x80c0, 0x8000, 0x8000, 0x8000, 0x8000, 0x8000, 0x8000, 0x8000, 0x8000,
@@ -385,17 +385,6 @@ void NMI_PrepareSprites() {  // 8085fc
     0x9480, 0x9480, 0x9480, 0x9480, 0x9480, 0x9480, 0x9480, 0x9480, 0x9480, 0x9480, 0x9480, 0x9480, 0x9480, 0x9480, 0x9480, 0x9480,
   };
   static const uint16 kLinkDmaSources7[16] = { 0xe0, 0xe0, 0x60, 0x80, 0x1c0, 0xe0, 0x40, 0, 0x80, 0, 0x40, 0, 0, 0, 0, 0 };
-  static const uint16 kLinkDmaCtrs0[6] = { 14, 4, 6, 16, 6, 8 };
-  static const uint16 kLinkDmaSources9[15] = { 0, 0x20, 0x40, 0, 0x20, 0x40, 0, 0x40, 0x80, 0, 0x40, 0x80, 0xb340, 0xb400, 0xb4c0 };
-  static const uint16 kLinkDmaSources8[4] = { 0xa480, 0xa4c0, 0xa500, 0xa540 };
-
-  for (int i = 0; i < 32; i++) {
-    extended_oam[i] = bytewise_extended_oam[3 + 4 * i] << 6 |
-      bytewise_extended_oam[2 + 4 * i] << 4 |
-      bytewise_extended_oam[1 + 4 * i] << 2 |
-      bytewise_extended_oam[0 + 4 * i] << 0;
-  }
-
   dma_source_addr_3 = kLinkDmaSources1[link_dma_graphics_index >> 1];
   dma_source_addr_0 = dma_source_addr_3 + 0x200;
   dma_source_addr_4 = kLinkDmaSources2[link_dma_graphics_index >> 1];
@@ -418,6 +407,21 @@ void NMI_PrepareSprites() {  // 8085fc
   int j = (link_dma_var5 & 0xf8) >> 3;
   dma_source_addr_8 = kLinkDmaSources6[link_dma_var5];
   dma_source_addr_13 = dma_source_addr_8 + kLinkDmaSources7[j];
+}
+
+void NMI_PrepareSprites() {
+  static const uint16 kLinkDmaCtrs0[6] = { 14, 4, 6, 16, 6, 8 };
+  static const uint16 kLinkDmaSources9[15] = { 0, 0x20, 0x40, 0, 0x20, 0x40, 0, 0x40, 0x80, 0, 0x40, 0x80, 0xb340, 0xb400, 0xb4c0 };
+  static const uint16 kLinkDmaSources8[4] = { 0xa480, 0xa4c0, 0xa500, 0xa540 };
+
+  for (int i = 0; i < 32; i++) {
+    extended_oam[i] = bytewise_extended_oam[3 + 4 * i] << 6 |
+      bytewise_extended_oam[2 + 4 * i] << 4 |
+      bytewise_extended_oam[1 + 4 * i] << 2 |
+      bytewise_extended_oam[0 + 4 * i] << 0;
+  }
+
+  NMI_PreparePlayerGraphics();
   dma_source_addr_10 = kLinkDmaSources8[pushedblocks_some_index & 3];
   dma_source_addr_15 = dma_source_addr_10 + 0x100;
 

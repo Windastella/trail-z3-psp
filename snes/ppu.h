@@ -129,6 +129,10 @@ struct Ppu {
   uint8_t halfAddIndex;
   uint8_t activeSprites[128];
   int activeSpriteCount;
+  // Separate pose tiles keep the second player out of the game's OAM/VRAM.
+  int player2Count;
+  uint16_t player2Oam[24], player2Tiles[0x1b0];
+  uint8_t player2Sizes[12];
 };
 
 Ppu* ppu_init();

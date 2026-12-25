@@ -1,3 +1,4 @@
+#include "coop.h"
 #include "zelda_rtl.h"
 #include "variables.h"
 #include "misc.h"
@@ -257,7 +258,11 @@ static void ClearOamBuffer() {  // 80841e
 static void ZeldaRunGameLoop() {
   frame_counter++;
   ClearOamBuffer();
+  if (coop_role)
+    Coop_BeginPlayers();
   Module_MainRouting();
+  if (coop_role)
+    Coop_EndPlayers();
   NMI_PrepareSprites();
   nmi_boolean = 0;
 }
@@ -702,7 +707,7 @@ bool ZeldaRunFrame(int inputs) {
     StateRecorder_Record(&state_recorder, inputs);
 
     // This is whether APUI00 is true or false, this is used by the ancilla code.
-    uint8 apui00 = ZeldaIsMusicPlaying();
+    uint8 apui00 = coop_role ? coop_music_playing : ZeldaIsMusicPlaying();
     if (apui00 != g_ram[kRam_APUI00]) {
       g_ram[kRam_APUI00] = apui00;
       EmuSyncMemoryRegion(&g_ram[kRam_APUI00], 1);
@@ -879,6 +884,8 @@ void ZeldaReadSram() {
 }
 
 void ZeldaWriteSram() {
+  if (coop_role == kSessionRole_Guest)
+    return;
 #ifdef PSP
   // sceIoRename/sceIoRemove on the memory stick do not replace an existing
   // target, so clear the old backup before rotating saves.

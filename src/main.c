@@ -1,3 +1,4 @@
+#include "coop.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -155,6 +156,8 @@ static void DrawPpuFrameWithPerf() {
                              g_snes_height * render_scale,
                              &pixel_buffer, &pitch);
   ZeldaDrawPpuFrame(pixel_buffer, pitch, g_ppu_render_flags);
+  if (coop_role)
+    Coop_DrawMarkers(pixel_buffer, pitch, g_snes_width, g_snes_height);
   if (g_display_perf)
     RenderNumber(pixel_buffer + pitch * render_scale, pitch, g_curr_fps, render_scale == 4);
   g_renderer_funcs.EndDraw();
@@ -440,6 +443,11 @@ int main(int argc, char** argv) {
     return 0;
   }
   if (launched.role != kSessionRole_None) {
+    g_config.autosave = false;
+    g_config.enable_msu = false;
+    g_config.language = NULL;
+    g_ppu_render_flags = kPpuRenderFlags_NewRenderer | kPpuRenderFlags_NoSpriteLimits |
+                         (g_config.extend_y ? kPpuRenderFlags_Height240 : 0);
     fprintf(stderr, "Starting game as %s with %s\n",
             launched.role == kSessionRole_Host ? "host" : "guest",
             launched.peer_name[0] ? launched.peer_name : "peer");
@@ -480,7 +488,12 @@ int main(int argc, char** argv) {
   if (stat("saves", &save_dir) != 0)
     mkdir("saves", 0755);
 
-  ZeldaReadSram();
+  if (launched.role != kSessionRole_Guest)
+    ZeldaReadSram();
+  if (!Coop_Start(launched.role)) {
+    Coop_Stop();
+    Die("Co-op startup failed. Check both devices and reconnect.");
+  }
 
   bool running = true;
   SDL_Event event;
@@ -544,6 +557,8 @@ int main(int argc, char** argv) {
       }
     }
 
+    if (!running)
+      break;
     if (g_paused != audiopaused) {
       audiopaused = g_paused;
       if (device)
@@ -561,6 +576,14 @@ int main(int argc, char** argv) {
       g_gamepad_buttons = 0;
     inputs |= g_gamepad_buttons;
 
+    if (coop_role) {
+      uint16 synced = inputs;
+      if (!Coop_Frame(&synced)) {
+        Coop_Stop();
+        Die("Co-op connection lost or game state disagreed. Reconnect to play.");
+      }
+      inputs = synced;
+    }
     SDL_LockMutex(g_audio_mutex);
     bool is_replay = ZeldaRunFrame(inputs);
     SDL_UnlockMutex(g_audio_mutex);
@@ -601,6 +624,9 @@ int main(int argc, char** argv) {
   }
   if (g_config.autosave)
     HandleCommand(kKeys_Save + 0, true);
+
+  if (coop_role)
+    Coop_Stop();
 
   // clean sdl
   if (g_config.enable_audio) {
@@ -676,6 +702,8 @@ static void HandleCommand(uint32 j, bool pressed) {
     return;
   }
 
+  if (coop_role && j != kKeys_DisplayPerf && j != kKeys_VolumeUp && j != kKeys_VolumeDown)
+    return;
   if (j == kKeys_Turbo) {
     g_turbo = pressed;
     return;

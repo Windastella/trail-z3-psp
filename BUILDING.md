@@ -112,8 +112,16 @@ The gamepad bindings can be changed with the `[GamepadMap]` section of `zelda3.i
 
 ## PSP notes
 
-- The launcher opens before gameplay with **Single Player**, **Host Game**, **Join Game**, **Options**, and **Quit**. Single-player play works without WLAN; Host Game and Join Game use PSP Ad Hoc and require WLAN enabled. The launcher sets up the session and lobby; two-player shared-world gameplay is not implemented in this release.
+- The launcher opens before gameplay with **Single Player**, **Host Game**, **Join Game**, **Options**, and **Quit**. Single-player play works without WLAN; Host Game and Join Game use PSP Ad Hoc and require WLAN enabled. See [Playing together](README.md#playing-together) for the co-op controls and save rules.
 - **Options** toggles the in-game FPS counter and, on desktop builds, the window-title FPS counter. The same defaults can be set with `DisplayPerf` and `DisplayPerfInTitle` in `zelda3.ini`.
 - `EnhancedMode7 = 1` in `zelda3.ini` is ignored on PSP because the 4x4 mode7 texture exceeds the PSP renderer's 512x512 texture limit.
 - `OutputMethod` is always SDL on PSP; `Shader` only applies to desktop OpenGL builds.
 - Saves are written to `ms0:/PSP/GAME/<folder>/saves/` next to the EBOOT.
+
+## Testing co-op on Linux
+
+Run `tests/coop.sh` from the repository root with `zelda3_assets.dat` available. It starts two headless Linux processes using the gameplay packet protocol over loopback. The test uses temporary save directories and a Chapter 1 replay. It checks host SRAM transfer, guest save isolation, independent controls and item selection, packet retries, guest-led travel, and movement after arrival.
+
+The normal Linux lobby uses a simulated peer. Choose **Host Game** to try both players on one keyboard. Player one uses the configured controls. Player two uses keypad 8/2/4/6 for movement, J/K for B/Y, L/O for A/X, U/I for Select/Start, and Q/E for the shoulders.
+
+For a two-process test, set the same `ZELDA3_COOP_PORT` in both processes. Use an available pair of consecutive loopback UDP ports. Run separate copies of the game with separate save folders. Choose Host on one and Join on the other. The Linux lobbies are simulated until the game starts, so coordinate starting them within six seconds of each other.

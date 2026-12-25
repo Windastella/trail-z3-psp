@@ -1,0 +1,32 @@
+#pragma once
+#include "session.h"
+
+extern SessionRole coop_role;
+extern bool coop_music_playing;
+extern uint16 coop_guest_input;
+
+typedef struct CoopParty {
+  uint16 x, y, guest_x, guest_y, room;
+  uint8 module, submodule, floor, host_item, guest_item, health;
+} CoopParty;
+CoopParty Coop_Party(void);
+
+// The launcher owns the peer connection. A game uses it until shutdown.
+bool Coop_Start(SessionRole role);
+bool Coop_Frame(uint16 *input);
+void Coop_Stop(void);
+void Coop_LatchInput(void);
+void Coop_ResetPlayers(void);
+void Coop_BeginPlayers(void);
+void Coop_MoveGuest(void);
+void Coop_EndPlayers(void);
+bool Coop_EnterGuest(void);
+void Coop_LeaveGuest(void);
+void Coop_LocalHud(uint16 *dst);
+void Coop_DrawMarkers(uint8 *pixels, int pitch, int width, int height);
+
+#ifdef PSP
+uint32 Adhoc_GameId(void);
+void Adhoc_SendGame(const void *data, int size);
+int Adhoc_ReceiveGame(void *data, int capacity);
+#endif

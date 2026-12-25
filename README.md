@@ -2,13 +2,22 @@
 
 [Windastella/zelda3-psp](https://github.com/Windastella/zelda3-psp) is a fork of [snesrev/zelda3](https://github.com/snesrev/zelda3), the C reimplementation of *The Legend of Zelda: A Link to the Past*. This fork aims to bring the game to PlayStation Portable and add two-player local co-op over PSP Ad Hoc.
 
-**Current status** — Linux and PSP build targets are supported. The PSP build packages the game as `EBOOT.PBP` with PSP controls, display, audio, offline saves, first-run game data setup, and the controller-driven connection launcher (Single Player, Host Game, Join Game, and Options). Host/Join establish the Ad Hoc session and lobby; two-player shared-world gameplay is still planned.
+**Current status** — Linux and PSP build targets are supported. The PSP build packages the game as `EBOOT.PBP` with PSP controls, display, audio, offline saves, first-run game data setup, and the controller-driven connection launcher (Single Player, Host Game, Join Game, and Options). Two-player Ad Hoc gameplay is experimental.
 
-## What this fork adds to the roadmap
+## Playing together
 
-The launcher, its Options screen (including the FPS counter toggles), and first-run game data setup are implemented. Two-player co-op gameplay over Ad Hoc remains planned.
+1. Use the same build and game data on both systems. Enable WLAN and choose **Host Game** on the PSP whose save you want to play.
+2. On the second PSP choose **Join Game**, select the host, and choose **Ready**. The host selects **Start Game** and controls file selection and shared story prompts.
+3. Once movement is available, the pale marker identifies the host and the green marker identifies the guest. Stay together on the shared camera. Either player can lead an area transition.
+4. Press **Start** to choose an item for your own character. Use unassigned **L/R** buttons to cycle items. Each PSP displays its local item in the HUD.
 
-| Goal | Planned behavior |
+The host owns the save, story progression, upgrades, and unlocked items. Health, magic, and consumables are shared. Players can equip different tools from that inventory. The guest's selections last for the session and their local save stays untouched.
+
+Co-op has been tested in PPSSPP through the opening house exit. Physical PSP play and full campaign compatibility are unverified. Some scripted interactions, enemy targeting, and puzzles still focus on the host. A lost connection ends play and requires a restart. Use the normal in-game save system. Co-op disables desktop snapshots, turbo, and cheats.
+
+## Project scope
+
+| Feature | Behavior |
 | --- | --- |
 | Native PSP build | Package the game as `EBOOT.PBP` with PSP controls, display, audio, and offline saves. |
 | [PlayStation button prompts](SPEC.md#playstation-button-prompts) | Show ×, ○, □, and △ in the launcher and in-game instructions. Gameplay prompts follow the player’s PSP bindings. |

@@ -1,3 +1,4 @@
+#include "coop.h"
 #include "overworld.h"
 #include "hud.h"
 #include "load_gfx.h"
@@ -703,6 +704,8 @@ void ResetAncillaAndCutscene() {  // 829e6e
 
 void Module09_Overworld() {  // 82a475
   kOverworldSubmodules[submodule_index]();
+  if (coop_role)
+    Coop_MoveGuest();
 
   int bg2x = BG2HOFS_copy2;
   int bg2y = BG2VOFS_copy2;

@@ -1,3 +1,4 @@
+#include "coop.h"
 #include "nmi.h"
 #include "zelda_rtl.h"
 #include "variables.h"
@@ -143,6 +144,8 @@ void Interrupt_NMI(uint16 joypad_input) {  // 8080c9
     nmi_boolean = true;
     NMI_DoUpdates();
     NMI_ReadJoypads(joypad_input);
+    if (coop_role)
+      Coop_LatchInput();
   }
 
   if (is_nmi_thread_active) {
@@ -206,6 +209,8 @@ void NMI_DoUpdates() {  // 8089e0
 
   if (flag_update_hud_in_nmi) {
     memcpy(&g_zenv.vram[word_7E0219], hud_tile_indices_buffer, 165 * sizeof(uint16));
+    if (coop_role)
+      Coop_LocalHud(&g_zenv.vram[word_7E0219]);
   }
 
   if (flag_update_cgram_in_nmi) {

@@ -32,6 +32,8 @@ void Hud_NormalMenu();
 void Hud_UpdateHud();
 uint8 Hud_LookupInventoryItem(uint8 item);
 void Hud_UpdateEquippedItem();
+void Hud_ValidateLoadout(void);
+void Hud_DrawLocalItem(uint16 *dst);
 void Hud_CloseMenu();
 void Hud_GotoBottleMenu();
 void Hud_InitBottleMenu();

@@ -1,3 +1,4 @@
+#include "coop.h"
 #include "zelda_rtl.h"
 #include "snes/snes_regs.h"
 #include "variables.h"
@@ -6524,6 +6525,8 @@ void Module07_Dungeon() {  // 8287a2
   if (!is_standing_in_doorway)
     Dungeon_TryScreenEdgeTransition();
 skip:
+  if (coop_role)
+    Coop_MoveGuest();
   OrientLampLightCone();
 
   int bg2x = BG2HOFS_copy2;

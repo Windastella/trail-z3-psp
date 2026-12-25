@@ -1,5 +1,5 @@
 // PSP Ad Hoc session provider for the connection launcher.
-#include "../../session.h"
+#include "../../coop.h"
 
 #ifdef PSP
 
@@ -8,13 +8,15 @@
 #include <pspnet_adhoc.h>
 #include <pspnet_adhocctl.h>
 #include <pspwlan.h>
+#include <psputility_netmodules.h>
+#include <pspkernel.h>
 #include <stdio.h>
 #include <string.h>
 
 enum {
   kAdhocPort = 0x5A33,
   kPktMagic = 0x5A335031u,
-  kPktProtocol = 1,
+  kPktProtocol = 2,
   kGroupPrefixLen = 2,
 };
 
@@ -40,7 +42,8 @@ static struct productStruct s_product;
 static bool s_net_inited;
 static unsigned char s_mac[6];
 static const unsigned char kBroadcastMac[6] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
-static int s_pdp = -1;
+static int s_pdp = -1, s_game_pdp = -1;
+static uint32 s_game_id, s_last_start, s_last_ready;
 static char s_group[9];
 static SessionPeer s_local;
 static SessionPeer s_remote;
@@ -79,6 +82,8 @@ static bool SetErr(char *err, size_t err_size, const char *msg) {
 static bool EnsureNetInit(char *err, size_t err_size) {
   if (s_net_inited)
     return true;
+  sceUtilityLoadNetModule(PSP_NET_MODULE_COMMON);
+  sceUtilityLoadNetModule(PSP_NET_MODULE_ADHOC);
   int r = sceNetInit(0x10000, 0x20, 0x1000, 0x20, 0x1000);
   if (r < 0)
     return SetErr(err, err_size, "Could not start networking. Check that WLAN is enabled.");
@@ -88,7 +93,7 @@ static bool EnsureNetInit(char *err, size_t err_size) {
     return SetErr(err, err_size, "Could not initialize Ad Hoc networking.");
   }
   memset(&s_product, 0, sizeof(s_product));
-  strcpy(s_product.product, "ZELDA3PS");
+  memcpy(s_product.product, "ZELD30001", sizeof(s_product.product));
   r = sceNetAdhocctlInit(0x4000, 0x30, &s_product);
   if (r < 0) {
     sceNetAdhocTerm();
@@ -106,6 +111,10 @@ static bool EnsureNetInit(char *err, size_t err_size) {
 }
 
 static void ClosePdp(void) {
+  if (s_game_pdp >= 0) {
+    sceNetAdhocPdpDelete(s_game_pdp, 0);
+    s_game_pdp = -1;
+  }
   if (s_pdp >= 0) {
     sceNetAdhocPdpDelete(s_pdp, 0);
     s_pdp = -1;
@@ -116,7 +125,9 @@ static bool OpenPdp(void) {
   if (s_pdp >= 0)
     return true;
   s_pdp = sceNetAdhocPdpCreate(s_mac, kAdhocPort, 512, 0);
-  return s_pdp >= 0;
+  if (s_pdp >= 0)
+    s_game_pdp = sceNetAdhocPdpCreate(s_mac, kAdhocPort + 1, 8192, 0);
+  return s_game_pdp >= 0;
 }
 
 static void SendPacket(const unsigned char *dest, uint8 type, bool ready) {
@@ -127,6 +138,7 @@ static void SendPacket(const unsigned char *dest, uint8 type, bool ready) {
   pkt.magic = kPktMagic;
   pkt.protocol = kPktProtocol;
   pkt.type = type;
+  pkt.extra = s_game_id;
   pkt.role = s_role == kSessionRole_Host ? 1 : 2;
   pkt.ready = ready ? 1 : 0;
   snprintf(pkt.name, sizeof(pkt.name), "%s", s_local.name);
@@ -147,6 +159,7 @@ static void ResetSession(void) {
     sceNetAdhocctlDisconnect();
   s_adhoc_joined = false;
   s_role = kSessionRole_None;
+  s_game_id = 0;
   s_advertising = false;
   s_guest_connected = false;
   s_start_sent = false;
@@ -189,6 +202,8 @@ static bool PspHostStart(const char *name, char *err, size_t err_size) {
 static void PspHostSendStart(void) {
   if (s_role != kSessionRole_Host || !s_guest_connected)
     return;
+  s_game_id = sceKernelGetSystemTimeLow() | 1;
+  s_last_start = NowMs();
   SendPacket(s_remote_mac, kPkt_Start, false);
   s_start_sent = true;
   s_start_ms = NowMs();
@@ -227,12 +242,14 @@ static void HandlePacket(const unsigned char *src, const AdhocPacket *pkt) {
         SendPacket(s_remote_mac, kPkt_Welcome, false);
       } else if (memcmp(src, s_remote_mac, 6) != 0) {
         SendPacket(src, kPkt_Full, false);
+      } else {
+        SendPacket(src, kPkt_Welcome, false);
       }
     } else if (s_guest_connected && memcmp(src, s_remote_mac, 6) == 0) {
       if (pkt->type == kPkt_Ready) {
         s_remote.ready = pkt->ready != 0;
         s_events |= kSessionEvent_GuestReady;
-      } else if (pkt->type == kPkt_StartAck && s_start_sent && !s_start_acked) {
+      } else if (pkt->type == kPkt_StartAck && pkt->extra == s_game_id && s_start_sent && !s_start_acked) {
         s_start_acked = true;
         s_events |= kSessionEvent_StartAcked;
       } else if (pkt->type == kPkt_Leave) {
@@ -254,9 +271,12 @@ static void HandlePacket(const unsigned char *src, const AdhocPacket *pkt) {
       s_connect_state = kSessionConnect_Connected;
     } else if (pkt->type == kPkt_Full && s_connect_state == kSessionConnect_Connecting) {
       FailGuest("That host already has a second player.");
-    } else if (s_connect_state == kSessionConnect_Connected) {
+    } else if (s_connect_state == kSessionConnect_Connected && !memcmp(src, s_remote_mac, 6)) {
       if (pkt->type == kPkt_Start) {
-        s_events |= kSessionEvent_HostStarted;
+        if (!s_game_id)
+          s_game_id = pkt->extra;
+        if (s_game_id == pkt->extra)
+          s_events |= kSessionEvent_HostStarted;
       } else if (pkt->type == kPkt_Leave) {
         FailGuest("The host left the lobby.");
       }
@@ -345,6 +365,10 @@ static void PollHost(void) {
     s_start_acked = false;
     s_events |= kSessionEvent_GuestLeft;
   }
+  if (s_start_sent && !s_start_acked && now - s_last_start >= 200) {
+    SendPacket(s_remote_mac, kPkt_Start, false);
+    s_last_start = now;
+  }
   if (s_start_sent && !s_start_acked && now - s_start_ms > 6000) {
     snprintf(s_error, sizeof(s_error), "The guest did not respond to the start request.");
     s_events |= kSessionEvent_Failed;
@@ -387,6 +411,10 @@ static void PollGuest(void) {
     if (!AdhocConnected()) {
       FailGuest("The connection to the host was lost.");
       return;
+    }
+    if (now - s_last_ready >= 500) {
+      SendPacket(s_remote_mac, kPkt_Ready, s_local.ready);
+      s_last_ready = now;
     }
     DrainPackets();
   }
@@ -543,6 +571,28 @@ static uint32 PspPoll(void) {
   uint32 events = s_events;
   s_events = 0;
   return events;
+}
+
+uint32 Adhoc_GameId(void) { return s_game_id; }
+
+void Adhoc_SendGame(const void *data, int size) {
+  sceNetAdhocPdpSend(s_game_pdp, s_remote_mac, kAdhocPort + 1, (void *)data, size, 0, 1);
+}
+
+int Adhoc_ReceiveGame(void *data, int capacity) {
+  // A lost lobby ACK must not strand the host in the start screen.
+  if (s_role == kSessionRole_Guest) {
+    DrainPackets();
+    if (s_events & kSessionEvent_HostStarted) {
+      s_events &= ~kSessionEvent_HostStarted;
+      PspGuestAckStart();
+    }
+  }
+  unsigned char mac[6];
+  unsigned short port;
+  unsigned int len = capacity;
+  int r = sceNetAdhocPdpRecv(s_game_pdp, mac, &port, data, &len, 0, 1);
+  return r >= 0 && port == kAdhocPort + 1 && !memcmp(mac, s_remote_mac, 6) ? (int)len : 0;
 }
 
 static const SessionProvider kPspProvider = {

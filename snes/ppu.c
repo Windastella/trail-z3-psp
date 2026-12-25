@@ -53,6 +53,7 @@ void ppu_free(Ppu* ppu) {
 }
 
 void ppu_reset(Ppu* ppu) {
+  ppu->player2Count = 0;
   memset(ppu->vram, 0, sizeof(ppu->vram));
   ppu->lastBrightnessMult = 0xff;
   ppu->lastMosaicModulo = 0xff;
@@ -1310,17 +1311,19 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
     spritesLeft = tilesLeft = 1024;
   int tilesLeftOrg = tilesLeft;
 
-  for (int i = 0; i < ppu->activeSpriteCount; i++) {
-    int index = ppu->activeSprites[i];
-    int yy = ppu->oam[index] >> 8;
+  for (int i = -ppu->player2Count; i < ppu->activeSpriteCount; i++) {
+    int guest = i + ppu->player2Count;
+    const uint16 *oam = i < 0 ? ppu->player2Oam : ppu->oam;
+    int index = i < 0 ? guest * 2 : ppu->activeSprites[i];
+    int yy = oam[index] >> 8;
     // check if the sprite is on this line and get the sprite size
     int row = (line - yy) & 0xff;
-    int highOam = ppu->oam[0x100 + (index >> 4)] >> (index & 15);
+    int highOam = i < 0 ? ppu->player2Sizes[guest] : ppu->oam[0x100 + (index >> 4)] >> (index & 15);
     int spriteSize = spriteSizes[(highOam >> 1) & 1];
     if (row >= spriteSize)
       continue;
     // in y-range, get the x location, using the high bit as well
-    int x = (ppu->oam[index] & 0xff) + (highOam & 1) * 256;
+    int x = (oam[index] & 0xff) + (highOam & 1) * 256;
     x -= (x >= 256 + extra_left_right) * 512;
     // if in x-range
     if (x <= -(spriteSize + extra_left_right))
@@ -1330,7 +1333,7 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
       break;
     }
     // get some data for the sprite and y-flip row if needed
-    int oam1 = ppu->oam[index + 1];
+    int oam1 = oam[index + 1];
     int objAdr = (oam1 & 0x100) ? ppu->objTileAdr2 : ppu->objTileAdr1;
     if (oam1 & 0x8000)
       row = spriteSize - 1 - row;
@@ -1349,6 +1352,8 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
         int usedCol = oam1 & 0x4000 ? spriteSize - 1 - col : col;
         int usedTile = ((((oam1 & 0xff) >> 4) + (row >> 3)) << 4) | (((oam1 & 0xf) + (usedCol >> 3)) & 0xf);
         uint16 *addr = &ppu->vram[(objAdr + usedTile * 16 + (row & 0x7)) & 0x7fff];
+        if (i < 0 && !(oam1 & 0x100) && (usedTile & 15) < 11 && usedTile < 0x1b)
+          addr = &ppu->player2Tiles[usedTile * 16 + (row & 7)];
         uint32 plane = addr[0] | addr[8] << 16;
         // go over each pixel
         int px_left = IntMax(-(col + x + kPpuExtraLeftRight), 0);

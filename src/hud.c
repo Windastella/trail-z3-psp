@@ -1355,6 +1355,31 @@ void Hud_RebuildIndoor() {  // 8dfa60
   Hud_Rebuild();
 }
 
+// Shared progression can consume an item currently assigned by the other player.
+void Hud_ValidateLoadout(void) {
+  if (!Hud_DoWeHaveThisItem(hud_cur_item))
+    hud_cur_item = 0;
+  if (!Hud_DoWeHaveThisItem(hud_cur_item_x))
+    hud_cur_item_x = 0;
+  if (!Hud_DoWeHaveThisItem(hud_cur_item_l))
+    hud_cur_item_l = 0;
+  if (!Hud_DoWeHaveThisItem(hud_cur_item_r))
+    hud_cur_item_r = 0;
+  if (!hud_cur_item) {
+    for (int i = 1; i <= kHudItemCount; ++i) {
+      if (Hud_DoWeHaveThisItem(i)) {
+        hud_cur_item = i;
+        break;
+      }
+    }
+  }
+  Hud_UpdateEquippedItem();
+}
+
+void Hud_DrawLocalItem(uint16 *dst) {
+  Hud_DrawItem(dst + HUDXY(5, 1), Hud_GetIconForItem(hud_cur_item));
+}
+
 static void Hud_UpdateItemBox() {  // 8dfafd
   // Update r
   if (hud_cur_item)
