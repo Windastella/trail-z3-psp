@@ -8,6 +8,8 @@ bool ZeldaIsPlayingMusicTrack(uint8 track);
 bool ZeldaIsPlayingMusicTrackWithBug(uint8 track);
 void ZeldaPlayMsuAudioTrack(uint8 track);
 bool ZeldaIsMusicPlaying();
+// Read the last completed audio state without taking the APU mutex.
+bool ZeldaReadMusicPlayingSnapshot(void);
 
 void ZeldaEnableMsu(uint8 enable);
 

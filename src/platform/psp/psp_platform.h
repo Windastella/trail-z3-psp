@@ -6,6 +6,8 @@
 void PspPlatform_Init(const char *boot_path);
 
 #ifdef PSP
+struct RendererFuncs;
+extern const struct RendererFuncs kPspRendererFuncs;
 void PspPlatform_Log(const char *format, ...) __attribute__((format(printf, 1, 2)));
 #else
 #define PspPlatform_Log(...) ((void)0)

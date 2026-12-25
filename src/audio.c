@@ -1,3 +1,4 @@
+#include <SDL_atomic.h>
 #include "audio.h"
 #include "zelda_rtl.h"
 #include "variables.h"
@@ -134,6 +135,16 @@ static const uint8 kVolumeTransitionStep[4] = { 7, 3, 3, 24};
 static float kVolumeTransitionStepFloat[4];
 static float kVolumeTransitionTargetFloat[4];
 
+static SDL_atomic_t g_music_playing_snapshot;
+
+static void PublishMusicPlaying_Locked(void) {
+  SDL_AtomicSet(&g_music_playing_snapshot, ZeldaIsMusicPlaying());
+}
+
+bool ZeldaReadMusicPlayingSnapshot(void) {
+  return SDL_AtomicGet(&g_music_playing_snapshot) != 0;
+}
+
 void ZeldaPlayMsuAudioTrack(uint8 music_ctrl) {
   MsuPlayer *mp = &g_msu_player;
   if (!mp->enabled) {
@@ -154,6 +165,7 @@ void ZeldaPlayMsuAudioTrack(uint8 music_ctrl) {
   } else {
     zelda_apu_write(APUI00, 0xf0);  // pause spc player
   }
+  PublishMusicPlaying_Locked();
   ZeldaApuUnlock();
 }
 
@@ -462,6 +474,7 @@ void ZeldaRenderAudio(int16 *audio_buffer, int samples, int channels) {
   dsp_getSamples(g_zenv.player->dsp, audio_buffer, samples, channels);
   if (g_msu_player.f && channels == 2)
     MsuPlayer_Mix(&g_msu_player, audio_buffer, samples);
+  PublishMusicPlaying_Locked();
   ZeldaApuUnlock();
 }
 
@@ -510,6 +523,7 @@ void ZeldaRestoreMusicAfterLoad_Locked(bool is_reset) {
       zelda_apu_write(APUI00, 0xf0);  // pause spc player
   }
   ZeldaResetApuQueue();
+  PublishMusicPlaying_Locked();
 }
 
 void ZeldaSaveMusicStateToRam_Locked() {
@@ -546,5 +560,6 @@ void ZeldaEnableMsu(uint8 enable) {
 void LoadSongBank(const uint8 *p) {  // 808888
   ZeldaApuLock();
   SpcPlayer_Upload(g_zenv.player, p);
+  PublishMusicPlaying_Locked();
   ZeldaApuUnlock();
 }

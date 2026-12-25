@@ -48,6 +48,7 @@ PSP_EXCLUDED_SRCS := src/opengl.c src/glsl_shader.c
 SRCS := $(filter-out $(PSP_EXCLUDED_SRCS),$(wildcard src/*.c snes/*.c)) \
         third_party/opus-1.3.1-stripped/opus_decoder_amalgam.c \
         src/platform/psp/psp_platform.c \
+        src/platform/psp/psp_renderer.c \
         src/platform/psp/psp_adhoc.c
 OBJS := $(patsubst %.c,$(OBJ_DIR)/%.o,$(SRCS))
 

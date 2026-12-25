@@ -105,9 +105,7 @@ static bool Exchange(uint16 *input) {
       return false;
     if (host) {
       if (!loading) {
-        ZeldaApuLock();
-        out.music = ZeldaIsMusicPlaying();
-        ZeldaApuUnlock();
+        out.music = ZeldaReadMusicPlayingSnapshot();
         coop_guest_input = in.input;
         coop_music_playing = out.music;
       }
@@ -185,9 +183,7 @@ bool Coop_Frame(uint16 *input) {
     coop_guest_input = 0;
     for (int i = 0; i < 12; i++)
       coop_guest_input |= keys[map[i]] << i;
-    ZeldaApuLock();
-    coop_music_playing = ZeldaIsMusicPlaying();
-    ZeldaApuUnlock();
+    coop_music_playing = ZeldaReadMusicPlayingSnapshot();
     return true;
   }
 #endif

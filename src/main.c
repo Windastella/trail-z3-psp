@@ -340,26 +340,21 @@ int main(int argc, char** argv) {
   // renderer's 512x512 texture limit.
   g_config.output_method = kOutputMethod_SDL;
   g_config.enhanced_mode7 = false;
-  // The PSP SDL renderer waits for vblank when presenting; don't sleep twice.
+  // Native PSP presentation waits for vblank.
   g_config.disable_frame_delay = true;
   // PSP cannot afford the legacy per-pixel renderer; always use the row renderer.
   g_config.new_renderer = true;
   // Restore the SNES 32-sprite/34-sliver scanline limits. Removing them is a
   // PC-only enhancement that multiplies software-render cost on busy lines.
   g_config.no_sprite_limits = false;
-  // The PSP panel is 480x272 (~16:9). Keep the game at a 1:1 integer scale
-  // (the nearest integer scale that fits) and maximize the SNES viewport at
-  // that scale instead of stretching pixels. At 240 lines the panel aspect
-  // gives 240 * 480 / 272 = 423.5 -> 424 (84 extra pixels per side). The
-  // 424x240 image is centered at 1:1 on the 480x272 panel.
+  // Center a 424×240 viewport on the PSP panel at 1:1 integer scale.
   g_config.extended_aspect_ratio = 84;
   g_config.extend_y = true;
   g_config.ignore_aspect_ratio = false;
-  // Widescreen sprite/culling and visual fixes for the extended viewport.
   g_config.features0 |= kFeatures0_ExtendScreen64 | kFeatures0_WidescreenVisualFixes;
 #endif
-  g_snes_width = (g_config.extended_aspect_ratio * 2 + 256);
-  g_snes_height = (g_config.extend_y ? 240 : 224);
+  g_snes_width = g_config.extended_aspect_ratio * 2 + 256;
+  g_snes_height = g_config.extend_y ? 240 : 224;
 
   // Delay actually setting those features in ram until any snapshots finish playing.
   g_wanted_zelda_features = g_config.features0;
@@ -554,6 +549,12 @@ int main(int argc, char** argv) {
   if (g_config.autosave)
     HandleCommand(kKeys_Load + 0, true);
 
+#ifdef PSP
+  // The launcher uses SDL. Release its GU resources before taking over the display.
+  g_renderer_funcs.Destroy();
+  g_renderer_funcs = kPspRendererFuncs;
+  g_renderer_funcs.Initialize(window);
+#endif
   PspPlatform_Log("Entering game loop");
   while(running) {
     while(SDL_PollEvent(&event)) {
