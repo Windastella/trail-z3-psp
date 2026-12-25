@@ -8,6 +8,24 @@ This document defines the target behavior for the first PSP release. It covers s
 - Produce an `EBOOT.PBP` that runs on PSP hardware. Keep game data separate from the executable. Support first-run conversion on the PSP without a PC.
 - Support the PSP display, audio, physical controls, and local save and load. Single-player play must work with WLAN disabled.
 
+## PlayStation button prompts
+
+On PSP, show the physical PlayStation button glyph for each action throughout first-run setup, the launcher, lobby, file selection, HUD, inventory, dialogue, tutorials, and error screens. Replace SNES button references in both text and embedded artwork. Preserve ordinary letters and the underlying game controls.
+
+| Game input | Default PSP prompt |
+| --- | --- |
+| A | ○ Circle |
+| B | × Cross |
+| X | △ Triangle |
+| Y | □ Square |
+| L / R | L / R shoulder icons |
+| Start / Select | START / SELECT |
+| Direction | Corresponding D-pad arrow |
+
+- Resolve gameplay prompts from the active [PSP controls](BUILDING.md#psp-controls), including `[GamepadMap]` overrides. Use each player's local bindings in co-op.
+- Use **× Confirm** and **○ Back** in the launcher. In gameplay, display the button that actually performs the action in that context.
+- Bundle legible bitmap glyphs with the executable so setup can display them before ROM conversion. Keep Linux keyboard prompts and the source ROM unchanged.
+
 ## Connection launcher
 
 Open a controller-driven launcher in the game window before the first gameplay frame. Keep the launcher and game in one executable so the connection stays open when play begins.
@@ -78,6 +96,8 @@ Exercise launcher states on Linux with simulated peers. Verify real Ad Hoc behav
 | Corrupt assets or interrupted conversion | Ignore partial output. Rebuild from a valid ROM or prompt for one. |
 | Wrong ROM or insufficient space | Show the cause, allow retry after correction, and preserve the source file. |
 | Clean PSP build and offline launch | The documented build produces a bootable package. With WLAN off, start a game, move, save, and reload. |
+| PSP prompts with default controls | Check setup without assets, the lobby, HUD, inventory, and a dialogue instruction. Each glyph matches the physical button and no SNES face-button prompt remains. |
+| Remapped co-op controls | Swap Cross and Circle on one PSP. Verify gameplay prompts follow that player's bindings while the other PSP retains its defaults. |
 | Launcher navigation | Complete every menu action with a controller alone and again with a keyboard on Linux. |
 | Scan with no hosts | Cancel or refresh during discovery. Return to Single Player without restarting. |
 | Guest joins and leaves before launch | Start stays disabled until Ready. Leaving clears readiness and reopens the slot. |

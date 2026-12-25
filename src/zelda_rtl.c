@@ -879,6 +879,11 @@ void ZeldaReadSram() {
 }
 
 void ZeldaWriteSram() {
+#ifdef PSP
+  // sceIoRename/sceIoRemove on the memory stick do not replace an existing
+  // target, so clear the old backup before rotating saves.
+  remove("saves/sram.bak");
+#endif
   rename("saves/sram.dat", "saves/sram.bak");
   FILE *f = fopen("saves/sram.dat", "wb");
   if (f) {

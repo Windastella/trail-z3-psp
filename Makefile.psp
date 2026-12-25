@@ -1,0 +1,101 @@
+# Build Zelda3 PSP as an EBOOT.PBP using a pspdev toolchain (PSPSDK + SDL2).
+#
+# Prerequisites, clean build command, output path and installation notes are in
+# BUILDING.md. Quick usage:
+#
+#   make -f Makefile.psp -j"$(nproc)"
+#   make -f Makefile.psp pkg      # also stage build/psp/Zelda3/ for ms0:/PSP/GAME/
+#
+# Outputs:
+#   build/psp/EBOOT.PBP           - bootable PSP package
+#   build/psp/Zelda3/             - install directory (EBOOT.PBP + config + assets if present)
+
+PSPDEV ?= $(shell command -v psp-config >/dev/null 2>&1 && psp-config --pspdev-path || true)
+ifeq ($(strip $(PSPDEV)),)
+PSPDEV := $(firstword $(wildcard $(HOME)/pspdev /usr/local/pspdev /opt/pspdev))
+endif
+ifeq ($(strip $(PSPDEV)),)
+$(error Could not find a pspdev toolchain. Set PSPDEV or add the pspdev bin directory to PATH.)
+endif
+
+PSP_CONFIG := $(PSPDEV)/bin/psp-config
+PSPSDK := $(shell $(PSP_CONFIG) --pspsdk-path 2>/dev/null)
+ifeq ($(strip $(PSPSDK)),)
+$(error Could not locate PSPSDK via '$(PSP_CONFIG)'. Install the pspdev toolchain or set PSPDEV.)
+endif
+
+CC := $(PSPDEV)/bin/psp-gcc
+STRIP := $(PSPDEV)/bin/psp-strip
+FIXUP_IMPORTS := $(PSPDEV)/bin/psp-fixup-imports
+MKSFO := $(PSPDEV)/bin/mksfoex
+PACK_PBP := $(PSPDEV)/bin/pack-pbp
+
+BUILD_DIR := build/psp
+OBJ_DIR := $(BUILD_DIR)/obj
+TARGET := $(BUILD_DIR)/zelda3_psp
+ELF := $(TARGET).elf
+SFO := $(BUILD_DIR)/PARAM.SFO
+EBOOT := $(BUILD_DIR)/EBOOT.PBP
+APP_DIR := $(BUILD_DIR)/Zelda3
+PSP_EBOOT_TITLE := Zelda 3 PSP
+
+# OpenGL/desktop shader sources cannot be used on PSP (the SDL renderer is used).
+PSP_EXCLUDED_SRCS := src/opengl.c src/glsl_shader.c
+SRCS := $(filter-out $(PSP_EXCLUDED_SRCS),$(wildcard src/*.c snes/*.c)) \
+        third_party/opus-1.3.1-stripped/opus_decoder_amalgam.c \
+        src/platform/psp/psp_platform.c
+OBJS := $(patsubst %.c,$(OBJ_DIR)/%.o,$(SRCS))
+
+CFLAGS := -O2 -G0 -g -Wall -MMD -MP \
+          -D_PSP_FW_VERSION=600 \
+          -fno-strict-aliasing \
+          -fdisable-tree-bswap -fno-store-merging -fno-tree-vectorize \
+          -I. -I$(PSPDEV)/psp/include -I$(PSPDEV)/psp/include/SDL2 -I$(PSPSDK)/include
+
+LDFLAGS := -L$(PSPDEV)/psp/lib -L$(PSPSDK)/lib -Wl,-zmax-page-size=128
+# psp-gcc's default specs link -lpspsdk/-lpspmodinfo/-lpspuser after libc.
+# Do not link -lpspuser/-lpspkernel here: libpspkernel's sysclib stubs collide
+# with newlib's strtol/strtoul.
+LIBS := -lSDL2main -lSDL2 -lpspdebug -lGL -lm \
+        -lpspvram -lpspaudio -lpspvfpu -lpspdisplay -lpspgu -lpspge \
+        -lpsphprm -lpspctrl -lpsppower \
+        -lpspnet -lpspnet_apctl
+
+.PHONY: all pkg clean
+
+all: $(EBOOT)
+
+$(ELF): $(OBJS) | $(BUILD_DIR)
+	$(CC) $(OBJS) $(LDFLAGS) $(LIBS) -o $@
+	$(FIXUP_IMPORTS) $@
+
+$(SFO): | $(BUILD_DIR)
+	$(MKSFO) -d MEMSIZE=2 '$(PSP_EBOOT_TITLE)' $@
+
+$(EBOOT): $(ELF) $(SFO)
+	$(STRIP) $(ELF) -o $(BUILD_DIR)/zelda3_psp_strip.elf
+	$(PACK_PBP) $@ $(SFO) NULL NULL NULL NULL NULL $(BUILD_DIR)/zelda3_psp_strip.elf NULL
+
+$(OBJ_DIR)/%.o: %.c
+	@mkdir -p $(@D)
+	$(CC) -c $(CFLAGS) $< -o $@
+
+$(BUILD_DIR):
+	@mkdir -p $@
+
+# Stage an install directory matching ms0:/PSP/GAME/Zelda3/.
+pkg: $(EBOOT)
+	@mkdir -p $(APP_DIR)
+	@cp $(EBOOT) $(APP_DIR)/EBOOT.PBP
+	@cp zelda3.ini $(APP_DIR)/zelda3.ini
+	@if [ -f zelda3_assets.dat ]; then \
+	  cp zelda3_assets.dat $(APP_DIR)/zelda3_assets.dat; \
+	  echo "Staged $(APP_DIR)/ (copy it to ms0:/PSP/GAME/Zelda3/)"; \
+	else \
+	  echo "Staged $(APP_DIR)/. Copy zelda3_assets.dat (extracted on Linux) into it before launching."; \
+	fi
+
+clean:
+	@rm -rf $(BUILD_DIR)
+
+-include $(OBJS:.o=.d)

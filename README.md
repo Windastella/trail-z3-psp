@@ -2,13 +2,14 @@
 
 [Windastella/zelda3-psp](https://github.com/Windastella/zelda3-psp) is a fork of [snesrev/zelda3](https://github.com/snesrev/zelda3), the C reimplementation of *The Legend of Zelda: A Link to the Past*. This fork aims to bring the game to PlayStation Portable and add two-player local co-op over PSP Ad Hoc.
 
-**Current status** — Linux is the only supported build target. The PSP build and Ad Hoc multiplayer are planned. There is no playable PSP package yet.
+**Current status** — Linux and PSP build targets are supported. The PSP build packages the game as `EBOOT.PBP` for single-player play with PSP controls, display, audio, and offline saves. Ad Hoc two-player co-op is still planned.
 
 ## What this fork adds to the roadmap
 
 | Goal | Planned behavior |
 | --- | --- |
 | Native PSP build | Package the game as `EBOOT.PBP` with PSP controls, display, audio, and offline saves. |
+| [PlayStation button prompts](SPEC.md#playstation-button-prompts) | Show ×, ○, □, and △ in the launcher and in-game instructions. Gameplay prompts follow the player’s PSP bindings. |
 | [First-run setup](SPEC.md#first-run-game-data-setup) | If game data is missing, prompt for `ms0:/roms/zelda3.sfc` on PSP and automatically convert it to `zelda3_assets.dat`. Later launches reuse the assets. |
 | [Connection launcher](SPEC.md#connection-launcher) | Choose offline play, host a session, or join a nearby host from a controller-driven menu. |
 | Local co-op | One PSP hosts and a second joins over Ad Hoc without a router. Each player controls their own character in the same world. |
@@ -17,6 +18,7 @@
 The first valid transition wins. Both players appear at the initiator's exact arrival position. If the guest reaches the stairs first, the host follows even if they choose another exit moments later. The host gets priority only when the game cannot determine who went first.
 
 See [SPEC.md](SPEC.md) for the PSP build requirements, multiplayer rules, and acceptance tests.
+See [BUILDING.md](BUILDING.md) for Linux and PSP build and installation instructions.
 
 ## What comes from upstream
 

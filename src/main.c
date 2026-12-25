@@ -21,6 +21,9 @@
 #include "load_gfx.h"
 #include "util.h"
 #include "audio.h"
+#ifdef PSP
+#include "platform/psp/psp_platform.h"
+#endif
 
 static bool g_run_without_emu = 0;
 
@@ -36,7 +39,12 @@ static void HandleGamepadAxisInput(int gamepad_id, int axis, int value);
 static void OpenOneGamepad(int i);
 static void HandleVolumeAdjustment(int volume_adjustment);
 static void LoadAssets();
+#ifndef PSP
 static void SwitchDirectory();
+#endif
+#ifdef PSP
+static int RemapPspButton(int button);
+#endif
 
 enum {
   kDefaultFullscreen = 0,
@@ -65,6 +73,9 @@ static uint16 g_gamepad_last_cmd[kGamepadBtn_Count];
 
 void NORETURN Die(const char *error) {
   fprintf(stderr, "Error: %s\n", error);
+#ifdef PSP
+  PspPlatform_ShowError(error);
+#endif
   exit(1);
 }
 
@@ -221,7 +232,14 @@ static bool SdlRenderer_Init(SDL_Window *window) {
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "best");
 
   int tex_mult = (g_ppu_render_flags & kPpuRenderFlags_4x4Mode7) ? 4 : 1;
-  g_texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
+#ifdef PSP
+  // The PSP renderer only supports BGR565/ABGR1555/ABGR4444/ABGR8888 textures.
+  // snes/ppu.c packs pixels in ABGR order on PSP to match ABGR8888.
+  Uint32 texture_format = SDL_PIXELFORMAT_ABGR8888;
+#else
+  Uint32 texture_format = SDL_PIXELFORMAT_ARGB8888;
+#endif
+  g_texture = SDL_CreateTexture(renderer, texture_format, SDL_TEXTUREACCESS_STREAMING,
                                 g_snes_width * tex_mult, g_snes_height * tex_mult);
   if (g_texture == NULL) {
     printf("Failed to create texture: %s\n", SDL_GetError());
@@ -263,19 +281,37 @@ static const struct RendererFuncs kSdlRendererFuncs  = {
   &SdlRenderer_EndDraw,
 };
 
+#ifndef PSP
 void OpenGLRenderer_Create(struct RendererFuncs *funcs, bool use_opengl_es);
 
 #undef main
+#endif
 int main(int argc, char** argv) {
-  argc--, argv++;
   const char *config_file = NULL;
+#ifdef PSP
+  // SDL2main passes the EBOOT boot path in argv[0]. Switch to that directory so
+  // the assets, config, and saves installed next to the EBOOT are found.
+  PspPlatform_Init(argc > 0 ? argv[0] : NULL);
+  argc--, argv++;
+#else
+  argc--, argv++;
   if (argc >= 2 && strcmp(argv[0], "--config") == 0) {
     config_file = argv[1];
     argc -= 2, argv += 2;
   } else {
     SwitchDirectory();
   }
+#endif
   ParseConfigFile(config_file);
+#ifdef PSP
+  // The PSP has a fixed 480x272 display and no desktop OpenGL. The enhanced
+  // 4x4 mode7 renderer needs a 1024-wide texture, which exceeds the PSP
+  // renderer's 512x512 texture limit.
+  g_config.output_method = kOutputMethod_SDL;
+  g_config.enhanced_mode7 = false;
+  // The PSP SDL renderer waits for vblank when presenting; don't sleep twice.
+  g_config.disable_frame_delay = true;
+#endif
   LoadAssets();
   LoadLinkGraphics();
 
@@ -316,7 +352,11 @@ int main(int argc, char** argv) {
     g_config.audio_samples = kDefaultSamples;
 
   // set up SDL
+#ifdef PSP
+  if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_JOYSTICK) != 0) {
+#else
   if(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) {
+#endif
     printf("Failed to init SDL: %s\n", SDL_GetError());
     return 1;
   }
@@ -325,6 +365,13 @@ int main(int argc, char** argv) {
   int window_width  = custom_size ? g_config.window_width  : g_current_window_scale * g_snes_width;
   int window_height = custom_size ? g_config.window_height : g_current_window_scale * g_snes_height;
 
+#ifdef PSP
+  // The PSP display is always 480x272; SDL scales the logical frame into it.
+  (void)custom_size;
+  window_width = 480;
+  window_height = 272;
+  g_renderer_funcs = kSdlRendererFuncs;
+#else
   if (g_config.output_method == kOutputMethod_OpenGL ||
       g_config.output_method == kOutputMethod_OpenGL_ES) {
     g_win_flags |= SDL_WINDOW_OPENGL;
@@ -332,6 +379,7 @@ int main(int argc, char** argv) {
   } else {
     g_renderer_funcs = kSdlRendererFuncs;
   }
+#endif
 
   SDL_Window* window = SDL_CreateWindow(kWindowTitle, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, window_width, window_height, g_win_flags);
   if(window == NULL) {
@@ -372,8 +420,18 @@ int main(int argc, char** argv) {
 
   ZeldaReadSram();
 
+#ifdef PSP
+  if (SDL_NumJoysticks() > 0) {
+    SDL_Joystick *psp_joystick = SDL_JoystickOpen(0);
+    if (psp_joystick)
+      SDL_JoystickEventState(SDL_ENABLE);
+    else
+      fprintf(stderr, "Failed to open PSP controller: %s\n", SDL_GetError());
+  }
+#else
   for (int i = 0; i < SDL_NumJoysticks(); i++)
     OpenOneGamepad(i);
+#endif
 
   bool running = true;
   SDL_Event event;
@@ -413,6 +471,18 @@ int main(int argc, char** argv) {
           }
         }
         break;
+#ifdef PSP
+      case SDL_JOYBUTTONDOWN:
+      case SDL_JOYBUTTONUP: {
+        int b = RemapPspButton(event.jbutton.button);
+        if (b >= 0)
+          HandleGamepadInput(b, event.type == SDL_JOYBUTTONDOWN);
+        break;
+      }
+      case SDL_JOYAXISMOTION:
+        HandleGamepadAxisInput(event.jaxis.which, event.jaxis.axis, event.jaxis.value);
+        break;
+#endif
       case SDL_KEYDOWN:
         HandleInput(event.key.keysym.sym, event.key.keysym.mod, true);
         break;
@@ -659,6 +729,27 @@ static int RemapSdlButton(int button) {
   }
 }
 
+#ifdef PSP
+// SDL PSP joystick button indices (see SDL's src/joystick/psp/SDL_sysjoystick.c).
+static int RemapPspButton(int button) {
+  switch (button) {
+  case 0: return kGamepadBtn_X;          // Triangle
+  case 1: return kGamepadBtn_A;          // Circle
+  case 2: return kGamepadBtn_B;          // Cross
+  case 3: return kGamepadBtn_Y;          // Square
+  case 4: return kGamepadBtn_L1;         // L
+  case 5: return kGamepadBtn_R1;         // R
+  case 6: return kGamepadBtn_DpadDown;   // Down
+  case 7: return kGamepadBtn_DpadLeft;   // Left
+  case 8: return kGamepadBtn_DpadUp;     // Up
+  case 9: return kGamepadBtn_DpadRight;  // Right
+  case 10: return kGamepadBtn_Back;      // Select
+  case 11: return kGamepadBtn_Start;     // Start
+  default: return -1;
+  }
+}
+#endif
+
 static void HandleGamepadInput(int button, bool pressed) {
   if (!!(g_gamepad_modifiers & (1 << button)) == pressed)
     return;
@@ -784,7 +875,11 @@ static void LoadAssets() {
     uint8 *bps, *bps_src;
     bps = ReadWholeFile("zelda3_assets.bps", &bps_length);
     if (!bps)
+#ifdef PSP
+      Die("Missing zelda3_assets.dat. Copy zelda3_assets.dat next to EBOOT.PBP (see BUILDING.md).");
+#else
       Die("Failed to read zelda3_assets.dat. Please see the README for information about how you get this file.");
+#endif
     bps_src = ReadWholeFile("zelda3.sfc", &bps_src_length);
     if (!bps_src)
       Die("Missing file: zelda3.sfc");
@@ -820,6 +915,7 @@ static void LoadAssets() {
 }
 
 // Go some steps up and find zelda3.ini
+#ifndef PSP
 static void SwitchDirectory() {
   char buf[4096];
   if (!getcwd(buf, sizeof(buf) - 32))
@@ -844,6 +940,7 @@ static void SwitchDirectory() {
       pos--;
   }
 }
+#endif
 
 MemBlk FindInAssetArray(int asset, int idx) {
   return FindIndexInMemblk((MemBlk) { g_asset_ptrs[asset], g_asset_sizes[asset] }, idx);

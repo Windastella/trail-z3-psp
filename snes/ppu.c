@@ -8,6 +8,15 @@
 #include "ppu.h"
 #include "src/types.h"
 
+// Pack an 8-bit RGB color into the 32-bit pixel format expected by the display.
+// On PSP, SDL2's renderer exposes ABGR8888 (PSP GU GU_PSM_8888) textures, so the
+// red and blue channels are swapped compared to the desktop ARGB8888 layout.
+#ifdef PSP
+#define PpuPackColor(r, g, b) ((uint32)(b) << 16 | (uint32)(g) << 8 | (uint32)(r))
+#else
+#define PpuPackColor(r, g, b) ((uint32)(r) << 16 | (uint32)(g) << 8 | (uint32)(b))
+#endif
+
 static const uint8 kSpriteSizes[8][2] = {
   {8, 16}, {8, 32}, {8, 64}, {16, 32},
   {16, 64}, {32, 64}, {16, 32}, {16, 32}
@@ -147,7 +156,9 @@ void PpuBeginDrawing(Ppu *ppu, uint8_t *pixels, size_t pitch, uint32_t render_fl
   if (PpuGetCurrentRenderScale(ppu, ppu->renderFlags) == 4) {
     for (int i = 0; i < 256; i++) {
       uint32 color = ppu->cgram[i];
-      ppu->colorMapRgb[i] = ppu->brightnessMult[color & 0x1f] << 16 | ppu->brightnessMult[(color >> 5) & 0x1f] << 8 | ppu->brightnessMult[(color >> 10) & 0x1f];
+      ppu->colorMapRgb[i] = PpuPackColor(ppu->brightnessMult[color & 0x1f],
+                                         ppu->brightnessMult[(color >> 5) & 0x1f],
+                                         ppu->brightnessMult[(color >> 10) & 0x1f]);
     }
   }
 }
@@ -897,9 +908,9 @@ static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y) {
       uint32 i = left;
       do {
         uint32 color = ppu->cgram[ppu->bgBuffers[0].data[i] & 0xff];
-        dst[0] = ppu->brightnessMult[color & clip_color_mask] << 16 |
-                 ppu->brightnessMult[(color >> 5) & clip_color_mask] << 8 |
-                 ppu->brightnessMult[(color >> 10) & clip_color_mask];
+        dst[0] = PpuPackColor(ppu->brightnessMult[color & clip_color_mask],
+                              ppu->brightnessMult[(color >> 5) & clip_color_mask],
+                              ppu->brightnessMult[(color >> 10) & clip_color_mask]);
       } while (dst++, ++i < right);
     } else {
       uint8 *half_color_map = ppu->halfColor ? ppu->brightnessMultHalf : ppu->brightnessMult;
@@ -934,7 +945,7 @@ static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y) {
             b += b2;
           }
         }
-        dst[0] = color_map[b] | color_map[g] << 8 | color_map[r] << 16;
+        dst[0] = PpuPackColor(color_map[r], color_map[g], color_map[b]);
       } while (dst++, ++i < right);
     }
   } while (cw_clip_math >>= 1, ++windex < cwin.nr);
@@ -1001,9 +1012,16 @@ static void ppu_handlePixel(Ppu* ppu, int x, int y) {
   }
   int row = y - 1;
   uint8 *pixelBuffer = (uint8*) &ppu->renderBuffer[row * ppu->renderPitch + (x + ppu->extraLeftRight) * 4];
+#ifdef PSP
+  // ABGR8888 (PSP GU GU_PSM_8888): bytes are R, G, B, A.
+  pixelBuffer[0] = ((r << 3) | (r >> 2)) * ppu->brightness / 15;
+  pixelBuffer[1] = ((g << 3) | (g >> 2)) * ppu->brightness / 15;
+  pixelBuffer[2] = ((b << 3) | (b >> 2)) * ppu->brightness / 15;
+#else
   pixelBuffer[0] = ((b << 3) | (b >> 2)) * ppu->brightness / 15;
   pixelBuffer[1] = ((g << 3) | (g >> 2)) * ppu->brightness / 15;
   pixelBuffer[2] = ((r << 3) | (r >> 2)) * ppu->brightness / 15;
+#endif
   pixelBuffer[3] = 0;
 }
 

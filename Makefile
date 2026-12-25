@@ -7,7 +7,7 @@ CFLAGS:=${CFLAGS} $(shell sdl2-config --cflags)
 
 SDLFLAGS:=$(shell sdl2-config --libs) -lm
 
-.PHONY: all clean clean_obj clean_gen
+.PHONY: all clean clean_obj clean_gen psp psp_pkg psp_clean
 
 all: $(TARGET_EXEC) zelda3_assets.dat
 $(TARGET_EXEC): $(OBJS)
@@ -25,3 +25,11 @@ clean_obj:
 clean_gen:
 	@$(RM) zelda3_assets.dat assets/zelda3_assets.dat assets/*.txt tables/*.png assets/sprites/*.png assets/*.yaml
 	@rm -rf assets/__pycache__ assets/dungeon assets/img assets/overworld assets/sound
+
+# PSP build (see BUILDING.md)
+psp:
+	$(MAKE) -f Makefile.psp
+psp_pkg:
+	$(MAKE) -f Makefile.psp pkg
+psp_clean:
+	$(MAKE) -f Makefile.psp clean
