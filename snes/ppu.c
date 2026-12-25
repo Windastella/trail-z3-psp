@@ -145,6 +145,9 @@ static uint32 PpuPaletteColor(const Ppu *ppu, uint16 color) {
 }
 
 void PpuBeginDrawing(Ppu *ppu, uint8_t *pixels, size_t pitch, uint32_t render_flags) {
+  // Renderer writes pixels as 32-bit words; both the buffer and row pitch
+  // must stay 4-byte aligned (MIPS faults on unaligned word accesses).
+  assert(((uintptr_t)pixels & 3) == 0 && (pitch & 3) == 0);
   ppu->activeSpriteCount = -1;
   ppu->halfAddIndex = 0;
   ppu->renderFlags = render_flags;
@@ -170,8 +173,9 @@ void PpuBeginDrawing(Ppu *ppu, uint8_t *pixels, size_t pitch, uint32_t render_fl
 }
 
 static inline void ClearBackdrop(PpuPixelPrioBufs *buf) {
-  for (size_t i = 0; i != countof(buf->data); i += 4)
-    *(uint64*)&buf->data[i] = 0x0500050005000500;
+  // PPU buffers are only guaranteed to be 4-byte aligned.
+  for (size_t i = 0; i != countof(buf->data); i += 2)
+    *(uint32*)&buf->data[i] = 0x05000500;
 }
 
 

@@ -684,7 +684,7 @@ void LoadType1ObjectSubtype1(uint8 idx, uint16 *dst, uint16 dsto) {
     } while (--dung_draw_width_indicator);
     break;
   case 0x38:  // 38 -  Statue [L-R]
-    src = (uint16 *)((uint8 *)src - param1 + 0xe26);
+    src = SrcPtr(0xe26);
     RoomDraw_GetObjectSize_1to16();
     do {
       RoomDraw_1x3_rightwards(2, src, dst), dst += XY(4, 0);
@@ -5327,11 +5327,11 @@ void Dungeon_LoadSingleDoorTileAttribute() {  // 81d51f
   for (int i = 0; i != dung_num_toggle_floor; i += 2) {
     int j = dung_toggle_floor_pos[i >> 1];
     if ((dung_bg2_attr_table[j] & 0xf0) == 0x80) {
-      uint16 attr = *(uint16 *)&dung_bg2_attr_table[j];
+      uint16 attr = WORD(dung_bg2_attr_table[j]);
       WriteAttr2(j + XY(0, 0), attr | 0x1010);
       WriteAttr2(j + XY(0, 1), attr | 0x1010);
     } else {
-      uint16 attr = *(uint16 *)&dung_bg1_attr_table[j];
+      uint16 attr = WORD(dung_bg1_attr_table[j]);
       WriteAttr1(j + XY(0, 0), attr | 0x1010);
       WriteAttr1(j + XY(0, 1), attr | 0x1010);
     }
@@ -5339,11 +5339,11 @@ void Dungeon_LoadSingleDoorTileAttribute() {  // 81d51f
   for (int i = 0; i != dung_num_toggle_palace; i += 2) {
     int j = dung_toggle_palace_pos[i >> 1];
     if ((dung_bg2_attr_table[j] & 0xf0) == 0x80) {
-      uint16 attr = *(uint16 *)&dung_bg2_attr_table[j];
+      uint16 attr = WORD(dung_bg2_attr_table[j]);
       WriteAttr2(j + XY(0, 0), attr | 0x2020);
       WriteAttr2(j + XY(0, 1), attr | 0x2020);
     } else {
-      uint16 attr = *(uint16 *)&dung_bg1_attr_table[j];
+      uint16 attr = WORD(dung_bg1_attr_table[j]);
       WriteAttr1(j + XY(0, 0), attr | 0x2020);
       WriteAttr1(j + XY(0, 1), attr | 0x2020);
     }
@@ -5603,7 +5603,7 @@ void RevealPotItem(uint16 pos6, uint16 pos4) {  // 81e6b2
 
   int index = 0;
   for (;;) {
-    uint16 test_pos = *(uint16 *)src_ptr;
+    uint16 test_pos = WORD(src_ptr[0]);
     if (test_pos == 0xffff)
       return;
     assert(!(test_pos & 0x8000));
@@ -5737,7 +5737,7 @@ uint8 OpenChestForItem(uint8 tile, int *chest_position) {  // 81eb66
     int i;
     chest_data = kDungeonRoomChests;
     for (i = 0; i < kDungeonRoomChests_SIZE; i += 3, chest_data += 3) {
-      chest_room = *(uint16 *)chest_data;
+      chest_room = WORD(chest_data[0]);
       if ((chest_room & 0x7fff) == dungeon_room_index && --chest_idx < 0) {
         data = chest_data[2];
         if (chest_room & 0x8000) {

@@ -27,6 +27,7 @@ When started, the launcher checks for `zelda3_assets.dat` first. If it is missin
 ## Development
 
 - `make -j"$(nproc)" zelda3` compiles the executable without a ROM or assets. CI uses this target.
+- Read 16/32-bit values from byte buffers and asset streams with `WORD()`/`DWORD()`, `Unaligned16`/`Unaligned32`, or `memcpy` instead of plain pointer casts. PSP's MIPS CPU faults on misaligned `lh`/`lw` instructions. `bash tests/single_player.sh` runs alignment-sanitized startup, chest, secret-table, and graphics decompression checks.
 - `make clean_obj` removes the executable and object files while keeping assets.
 - `make clean` also deletes generated resources, including `zelda3_assets.dat`. Keep a backup if you cannot regenerate it.
 

@@ -939,7 +939,7 @@ void Do3To4High(uint16 *vram_ptr, const uint8 *decomp_addr) {  // 80e5af
   for (int j = 0; j < 64; j++) {
     Unaligned16 *t = (Unaligned16 *)&dung_line_ptrs_row0;
     for (int i = 7; i >= 0; i--, decomp_addr += 2) {
-      uint16 d = *(uint16 *)decomp_addr;
+      uint16 d = WORD(decomp_addr[0]);
       t[i] = (d | (d >> 8)) & 0xff;
       *vram_ptr++ = d;
     }
@@ -953,7 +953,7 @@ void Do3To4High(uint16 *vram_ptr, const uint8 *decomp_addr) {  // 80e5af
 void Do3To4Low(uint16 *vram_ptr, const uint8 *decomp_addr) {  // 80e63c
   for (int j = 0; j < 64; j++) {
     for (int i = 0; i < 8; i++, decomp_addr += 2)
-      *vram_ptr++ = *(uint16 *)decomp_addr;
+      *vram_ptr++ = WORD(decomp_addr[0]);
     for (int i = 0; i < 8; i++, decomp_addr += 1)
       *vram_ptr++ = *decomp_addr;
   }

@@ -15,7 +15,7 @@
 #include "audio.h"
 #include "assets.h"
 ZeldaEnv g_zenv;
-uint8 g_ram[131072];
+uint8 g_ram[131072] __attribute__((aligned(16)));
 
 uint32 g_wanted_zelda_features;
 

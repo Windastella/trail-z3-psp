@@ -14,7 +14,7 @@
 #define selectfile_R20 WORD(g_ram[0xcc])
 static const uint8 kSelectFile_Draw_Y[3] = {0x43, 0x63, 0x83};
 bool Intro_CheckCksum(const uint8 *s) {
-  const uint16 *src = (const uint16 *)s;
+  const Unaligned16 *src = (const Unaligned16 *)s;
   uint16 sum = 0;
   for (int i = 0; i < 0x280; i++)
     sum += src[i];
@@ -156,7 +156,7 @@ void Module_NamePlayer_2() {
 }
 
 void Intro_FixCksum(uint8 *s) {
-  uint16 *src = (uint16 *)s;
+  Unaligned16 *src = (Unaligned16 *)s;
   uint16 sum = 0;
   for (int i = 0; i < 0x27f; i++)
     sum += src[i];

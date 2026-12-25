@@ -269,6 +269,8 @@ static void SdlRenderer_BeginDraw(int width, int height, uint8 **pixels, int *pi
     printf("Failed to lock texture: %s\n", SDL_GetError());
     return;
   }
+  // Renderers write 32-bit pixels; MIPS faults on unaligned word accesses.
+  assert(*pixels != NULL && ((uintptr_t)*pixels & 3) == 0 && (*pitch & 3) == 0);
 }
 
 static void SdlRenderer_EndDraw() {
@@ -994,10 +996,13 @@ static void LoadAssets() {
   if (AssetFile_ValidateData(data, length, &reason) != kAssetFile_Ok)
     Die(reason);
 
-  uint32 offset = 88 + kNumberOfAssets * 4 + *(uint32 *)(data + 84);
+  uint32 asset_data_offs;
+  memcpy(&asset_data_offs, data + 84, sizeof(asset_data_offs));
+  uint32 offset = 88 + kNumberOfAssets * 4 + asset_data_offs;
 
   for (size_t i = 0; i < kNumberOfAssets; i++) {
-    uint32 size = *(uint32 *)(data + 88 + i * 4);
+    uint32 size;
+    memcpy(&size, data + 88 + i * 4, sizeof(size));
     offset = (offset + 3) & ~3;
     g_asset_sizes[i] = size;
     g_asset_ptrs[i] = data + offset;

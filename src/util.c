@@ -241,9 +241,9 @@ uint8 *ApplyBps(const uint8 *src, size_t src_size_in,
 
   if (memcmp(bps, "BPS1", 4))
     return NULL;
-  if (crc32(src, src_size_in) != *(uint32 *)(bps_end))
+  if (crc32(src, src_size_in) != ReadU32LE(bps_end))
     return NULL;
-  if (crc32(bps, bps_size - 4) != *(uint32 *)(bps_end + 8))
+  if (crc32(bps, bps_size - 4) != ReadU32LE(bps_end + 8))
     return NULL;
 
   bps += 4;
@@ -289,7 +289,7 @@ uint8 *ApplyBps(const uint8 *src, size_t src_size_in,
   }
   if (dst_size != outputOffset)
     return NULL;
-  if (crc32(dst, dst_size) != *(uint32 *)(bps_end + 4))
+  if (crc32(dst, dst_size) != ReadU32LE(bps_end + 4))
     return NULL;
   return dst;
 }
