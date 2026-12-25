@@ -1,0 +1,24 @@
+Zelda 3 PSP installation
+
+1. Connect the Memory Stick to your computer. If updating, back up
+   PSP/GAME/Zelda3/saves/ and any customized zelda3.ini first.
+2. Copy the PSP folder beside this note to the root of the Memory Stick.
+   Merge existing folders and keep your saves. The game should be at
+   ms0:/PSP/GAME/Zelda3/EBOOT.PBP
+3. Check that zelda3_assets.dat is beside EBOOT.PBP. If it is there,
+   no ROM is needed on the Memory Stick.
+4. Safely eject the Memory Stick and launch Zelda 3 PSP from
+   Game > Memory Stick.
+
+If game data is missing
+
+On Linux, put your own supported US ROM named zelda3.sfc in the project
+root. Run these commands there, then repeat the copy step.
+
+    make zelda3_assets.dat
+    make -f Makefile.psp
+
+Alternatively, with a compatible zelda3_assets.bps beside EBOOT.PBP,
+place your ROM at ms0:/roms/zelda3.sfc and retry in the launcher.
+
+The build does not copy the ROM. Keep extracted game data for personal use.

@@ -4,9 +4,10 @@
 # BUILDING.md. Quick usage:
 #
 #   make -f Makefile.psp -j"$(nproc)"
-#   make -f Makefile.psp pkg      # also stage build/psp/Zelda3/ for ms0:/PSP/GAME/
+#   make -f Makefile.psp pkg      # also stage build/psp/Zelda3/ for PPSSPP
 #
 # Outputs:
+#   output/                      - Memory Stick layout and INSTALL.txt
 #   build/psp/EBOOT.PBP           - bootable PSP package
 #   build/psp/Zelda3/             - install directory (EBOOT.PBP + config + assets if present)
 
@@ -37,6 +38,7 @@ ELF := $(TARGET).elf
 SFO := $(BUILD_DIR)/PARAM.SFO
 EBOOT := $(BUILD_DIR)/EBOOT.PBP
 APP_DIR := $(BUILD_DIR)/Zelda3
+INSTALL_DIR := output/PSP/GAME/Zelda3
 PSP_EBOOT_TITLE := Zelda 3 PSP
 
 # package.json is the single source of truth for the version shown in PARAM.SFO.
@@ -70,7 +72,15 @@ LIBS := -lSDL2main -lSDL2 -lpspdebug -lGL -lm \
 
 .PHONY: all pkg clean
 
-all: $(EBOOT)
+all: $(EBOOT) INSTALL.txt zelda3.ini
+	@mkdir -p $(INSTALL_DIR)
+	@cp INSTALL.txt output/
+	@cp $(EBOOT) zelda3.ini $(INSTALL_DIR)/
+	@set -e; for file in zelda3_assets.dat zelda3_assets.bps; do \
+	  if [ -f "$$file" ]; then cp "$$file" $(INSTALL_DIR)/; \
+	  else $(RM) "$(INSTALL_DIR)/$$file"; fi; \
+	done
+	@echo "PSP package ready in output/. See output/INSTALL.txt."
 
 $(ELF): $(OBJS) | $(BUILD_DIR)
 	$(CC) $(OBJS) $(LDFLAGS) $(LIBS) -o $@
@@ -90,19 +100,20 @@ $(OBJ_DIR)/%.o: %.c
 $(BUILD_DIR):
 	@mkdir -p $@
 
-# Stage an install directory matching ms0:/PSP/GAME/Zelda3/.
-pkg: $(EBOOT)
+# Keep PPSSPP saves separate from the Memory Stick package.
+pkg: all
 	@mkdir -p $(APP_DIR)
 	@cp $(EBOOT) $(APP_DIR)/EBOOT.PBP
 	@cp zelda3.ini $(APP_DIR)/zelda3.ini
 	@if [ -f zelda3_assets.dat ]; then \
 	  cp zelda3_assets.dat $(APP_DIR)/zelda3_assets.dat; \
-	  echo "Staged $(APP_DIR)/ (copy it to ms0:/PSP/GAME/Zelda3/)"; \
+	  echo "Staged $(APP_DIR)/ for PPSSPP"; \
 	else \
 	  echo "Staged $(APP_DIR)/. Copy zelda3_assets.dat (extracted on Linux) into it before launching."; \
 	fi
 
 clean:
+	@$(RM) output/INSTALL.txt $(addprefix $(INSTALL_DIR)/,EBOOT.PBP zelda3.ini zelda3_assets.dat zelda3_assets.bps)
 	@rm -rf $(BUILD_DIR)
 
 -include $(OBJS:.o=.d)

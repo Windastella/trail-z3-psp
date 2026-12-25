@@ -60,39 +60,25 @@ make -f Makefile.psp -j"$(nproc)"
 
 ```sh
 npm run build          # Linux build (alias: npm run build:linux)
-npm run build:psp      # PSP build
+npm run build:psp      # PSP build + output/
 npm run package:psp    # PSP build + staged build/psp/Zelda3/
 npm run clean          # Linux object/executable cleanup (alias: npm run clean:linux)
-npm run clean:psp      # remove build/psp
+npm run clean:psp      # remove build/psp and generated package files
 npm run version        # print the version from package.json
 ```
 
 The version in `package.json` is written to `APP_VER` in the PSP `PARAM.SFO`. Use `npm version patch|minor|major` to bump it.
 
-## Output
+## PSP output and installation
 
-- `build/psp/EBOOT.PBP` — bootable PSP package (the ELF is also at `build/psp/zelda3_psp.elf`).
-- `make -f Makefile.psp pkg` stages an install directory at `build/psp/Zelda3/` containing `EBOOT.PBP`, `zelda3.ini`, and `zelda3_assets.dat` if it already exists in the repository root.
+Every PSP build creates `output/INSTALL.txt` and `output/PSP/GAME/Zelda3/`. The game folder contains `EBOOT.PBP`, `zelda3.ini`, and any `zelda3_assets.dat` or `zelda3_assets.bps` present in the project root. The build leaves ROMs and emulator saves out of the package.
 
-## Installation under `PSP/GAME/`
+1. For a ready-to-play build, place your supported US ROM at `zelda3.sfc` in the project root and run `make zelda3_assets.dat` before building.
+2. Run `npm run build:psp` or `make -f Makefile.psp`.
+3. Merge `output/PSP/` into the Memory Stick’s root so the executable is at `ms0:/PSP/GAME/Zelda3/EBOOT.PBP`. Follow [INSTALL.txt](INSTALL.txt) for updates and on-device conversion.
+4. Launch **Zelda 3 PSP** from **Game → Memory Stick**.
 
-1. On Linux, extract the game resources from your US ROM first (if you have not already):
-
-   ```sh
-   make zelda3_assets.dat
-   ```
-
-2. Copy the package to the memory stick. The folder name can be anything; this example uses `Zelda3`:
-
-   ```text
-   ms0:/PSP/GAME/Zelda3/EBOOT.PBP
-   ms0:/PSP/GAME/Zelda3/zelda3_assets.dat
-   ms0:/PSP/GAME/Zelda3/zelda3.ini          (optional; defaults are used otherwise)
-   ```
-
-   The game reads `zelda3_assets.dat`, `zelda3.ini`, and stores saves in `saves/` relative to the directory containing `EBOOT.PBP`. If `zelda3_assets.dat` is missing, the launcher shows the expected ROM path (`ms0:/roms/zelda3.sfc`) with **Check Again** and **Quit**. Place a supported US ROM there to convert it on-device (with `zelda3_assets.bps` beside the EBOOT), or copy `zelda3_assets.dat` next to `EBOOT.PBP`.
-
-3. Launch **Zelda 3 PSP** from the PSP XMB (**Game → Memory Stick**). Press **HOME** to exit to the XMB.
+The compiled executable remains at `build/psp/EBOOT.PBP`. The `pkg` target also stages `build/psp/Zelda3/` for PPSSPP. Back up emulator saves there before running `make -f Makefile.psp clean`.
 
 ## PSP controls
 
