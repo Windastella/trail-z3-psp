@@ -22,10 +22,15 @@ typedef uint64_t uint64;
 typedef int64_t int64;
 typedef unsigned int uint;
 
+// SNES RAM and asset streams contain words at arbitrary byte offsets.
+// Keep normal integer alignment for native structures and renderer buffers.
+typedef uint16 Unaligned16 __attribute__((aligned(1), may_alias));
+typedef uint32 Unaligned32 __attribute__((aligned(1), may_alias));
+
 #define arraysize(x) sizeof(x)/sizeof(x[0])
 #define sign8(x) ((x) & 0x80)
 #define sign16(x) ((x) & 0x8000)
-#define load24(x) ((*(uint32*)&(x))&0xffffff)
+#define load24(x) ((*(Unaligned32*)&(x))&0xffffff)
 
 #define countof(a) (sizeof(a)/sizeof(*(a)))
 #define NORETURN
@@ -47,8 +52,8 @@ static FORCEINLINE uint UintMax(uint a, uint b) { return a > b ? a : b; }
 
 #define BYTE(x) (*(uint8*)&(x))
 #define HIBYTE(x) (((uint8*)&(x))[1])
-#define WORD(x) (*(uint16*)&(x))
-#define DWORD(x) (*(uint32*)&(x))
+#define WORD(x) (*(Unaligned16*)&(x))
+#define DWORD(x) (*(Unaligned32*)&(x))
 #define XY(x, y) ((y)*64+(x))
 
 #ifndef swap16
