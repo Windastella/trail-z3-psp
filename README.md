@@ -1,45 +1,48 @@
-# Zelda3
+# Zelda3 PSP
 
-A reimplementation of Zelda 3.
+[Windastella/zelda3-psp](https://github.com/Windastella/zelda3-psp) is a fork of [snesrev/zelda3](https://github.com/snesrev/zelda3), the C reimplementation of *The Legend of Zelda: A Link to the Past*. This fork aims to bring the game to PlayStation Portable and add two-player local co-op over PSP Ad Hoc.
 
-Our discord server is: https://discord.gg/AJJbJAzNNJ
+**Current status** — The repository contains the upstream game and desktop build tools. The PSP build and Ad Hoc multiplayer are planned. There is no playable PSP package yet.
 
-## About
+## What this fork adds to the roadmap
 
-This is a reverse engineered clone of Zelda 3 - A Link to the Past.
+| Goal | Planned behavior |
+| --- | --- |
+| Native PSP build | Package the game as `EBOOT.PBP` with PSP controls, display, audio, and offline saves. |
+| Local co-op | One PSP hosts and a second joins over Ad Hoc without a router. Each player controls their own character in the same world. |
+| Shared area transitions | Either player can lead both players through doors, stairs, screen boundaries, and warps. |
 
-It's around 70-80kLOC of C code, and reimplements all parts of the original game. The game is playable from start to end.
+The first valid transition wins. Both players appear at the initiator's exact arrival position. If the guest reaches the stairs first, the host follows even if they choose another exit moments later. The host gets priority only when the game cannot determine who went first.
 
-You need a copy of the ROM to extract game resources (levels, images). Then once that's done, the ROM is no longer needed.
+See [SPEC.md](SPEC.md) for the PSP build requirements, multiplayer rules, and acceptance tests.
 
-It uses the PPU and DSP implementation from [LakeSnes](https://github.com/elzo-d/LakeSnes), but with lots of speed optimizations.
-Additionally, it can be configured to also run the original machine code side by side. Then the RAM state is compared after each frame, to verify that the C implementation is correct.
+## What comes from upstream
 
-I got much assistance from spannerism's Zelda 3 JP disassembly and the other ones that documented loads of function names and variables.
+The playable single-player game, desktop builds, snapshots, replay tools, and optional enhancements such as widescreen, shaders, and item switching come from [snesrev/zelda3](https://github.com/snesrev/zelda3). PSP support for those optional enhancements is unconfirmed.
 
-## Additional features
+The upstream team adapted the PPU and DSP from [LakeSnes](https://github.com/elzo-d/LakeSnes) and drew on spannerism's Japanese Zelda 3 disassembly and other contributors' documentation of functions and variables.
 
-A bunch of features have been added that are not supported by the original game. Some of them are: basic widescreen, shaders, 240 vertical res, hi-res mode7 map, MSU-1 audio, item switching, and over 30 bugfixes.
+## Running the desktop version
 
-## Building
+Use your own US ROM to extract the game resources into `zelda3_assets.dat`. After extraction, normal play no longer requires the ROM.
 
-You must self-build for now. Steps for 64-bit Windows:<br>
-(0) Download [Python](https://www.python.org/ftp/python/3.11.4/python-3.11.4-amd64.exe) and install with "Add to PATH" checked<br>
-(1) Click the green button "Code > Download ZIP" on the github page and extract the ZIP<br>
-(2) Place your USA rom named zelda3.sfc in that folder<br>
-(3) Download [TCC](https://github.com/FitzRoyX/tinycc/releases/download/tcc_20230519/tcc_20230519.zip) and [SDL2](https://github.com/libsdl-org/SDL/releases/download/release-2.28.2/SDL2-devel-2.28.2-VC.zip) and extract each ZIP into the "third-party" subfolder<br>
-(4) Double-click "get_python_libs.bat" in the main dir.<br>
-(5) Double-click "extract_assets.bat" in the main dir. This will create zelda3_assets.dat.<br>
-(6) Double-click "run_with_tcc.bat" in the main dir. This will create zelda3.exe and run it.<br>
-(7) Configure with zelda3.ini in a text editor like notepad++<br>
+See [BUILDING.md](BUILDING.md) for Linux, macOS, and Nintendo Switch instructions.
 
-For other platforms and compilers, see: https://github.com/snesrev/zelda3/blob/main/BUILDING.md
+<details>
+<summary>Windows 64-bit setup</summary>
 
-## Usage and controls
+1. Install [Python](https://www.python.org/ftp/python/3.11.4/python-3.11.4-amd64.exe) with **Add to PATH** enabled.
+2. Clone or download and extract this repository. Place your US ROM in the project root as `zelda3.sfc`.
+3. Extract [TCC](https://github.com/FitzRoyX/tinycc/releases/download/tcc_20230519/tcc_20230519.zip) and [SDL2](https://github.com/libsdl-org/SDL/releases/download/release-2.28.2/SDL2-devel-2.28.2-VC.zip) into `third_party` so the folders are `third_party/tcc` and `third_party/SDL2-2.28.2`.
+4. Run `get_python_libs.bat`, then `extract_assets.bat` to generate `zelda3_assets.dat`.
+5. Run `run_with_tcc.bat` to build and launch `zelda3.exe`. Edit `zelda3.ini` to change settings.
 
-The game supports snapshots. The joypad input history is also saved in the snapshot. It's thus possible to replay a playthrough in turbo mode to verify that the game behaves correctly.
+</details>
 
-The game is run with `./zelda3` and takes an optional path to the ROM-file, which will verify for each frame that the C code matches the original behavior.
+<details>
+<summary>Desktop controls and replay tools</summary>
+
+Run `./zelda3` on Linux or macOS. An optional ROM path enables frame-by-frame verification against the original game code. Snapshots include input history so you can replay a session in turbo mode.
 
 | Button | Key         |
 | ------ | ----------- |
@@ -56,7 +59,7 @@ The game is run with `./zelda3` and takes an optional path to the ROM-file, whic
 | L      | C           |
 | R      | V           |
 
-The keys can be reconfigured in zelda3.ini
+The keys can be reconfigured in `zelda3.ini`.
 
 Additionally, the following commands are available:
 
@@ -73,17 +76,18 @@ Additionally, the following commands are available:
 | T   | Toggle replay turbo mode  |
 | O   | Set dungeon key to 1  |
 | K   | Clear all input history from the joypad log  |
-| L   | Stop replaying a shapshot  |
+| L   | Stop replaying a snapshot  |
 | R   | Toggle between fast and slow renderer |
 | F   | Display renderer performance |
 | F1-F10 | Load snapshot      |
 | Alt+Enter | Toggle Fullscreen     |
 | Shift+F1-F10 | Save snapshot |
 | Ctrl+F1-F10 | Replay the snapshot |
-| 1-9 | Load a dungeons playthrough snapshot |
-| Ctrl+1-9 | Run a dungeons playthrough in turbo mode |
+| 1-9 | Load a dungeon playthrough snapshot |
+| Ctrl+1-9 | Run a dungeon playthrough in turbo mode |
 
+</details>
 
 ## License
 
-This project is licensed under the MIT license. See 'LICENSE.txt' for details.
+The code is distributed under the [MIT license](LICENSE.txt).
