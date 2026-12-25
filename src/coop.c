@@ -32,11 +32,111 @@ static uint8 start_module;
 static uint16 start_room;
 static int guest_x, guest_y;
 
+// Each player has their own camera viewport. The game normally keeps the
+// primary player's viewport in the active registers, so swap it along with the
+// rest of the player state whenever the guest is simulated or rendered.
+typedef struct Viewport {
+  uint16 bg1_hofs, bg1_vofs;
+  uint16 bg2_hofs, bg2_vofs;
+  uint16 bg1_hofs_copy, bg1_vofs_copy;
+  uint16 bg2_hofs_copy, bg2_vofs_copy;
+  uint16 bg1_hofs_subpixel, bg1_vofs_subpixel;
+  uint16 cam_x_scroll_low, cam_x_scroll_hi;
+  uint16 cam_y_scroll_low, cam_y_scroll_hi;
+  uint16 ow_unk1, ow_unk1_neg, ow_unk3, ow_unk3_neg;
+  uint16 ow_trans_dir_bits2;
+} Viewport;
+
+enum {
+  kViewport_Main,
+  kViewport_Guest,
+};
+
+static Viewport s_viewports[2];
+static uint8 s_active_viewport;
+
+static void Viewport_Save(Viewport *v) {
+  v->bg1_hofs = BG1HOFS_copy2;
+  v->bg1_vofs = BG1VOFS_copy2;
+  v->bg2_hofs = BG2HOFS_copy2;
+  v->bg2_vofs = BG2VOFS_copy2;
+  v->bg1_hofs_copy = BG1HOFS_copy;
+  v->bg1_vofs_copy = BG1VOFS_copy;
+  v->bg2_hofs_copy = BG2HOFS_copy;
+  v->bg2_vofs_copy = BG2VOFS_copy;
+  v->bg1_hofs_subpixel = BG1HOFS_subpixel;
+  v->bg1_vofs_subpixel = BG1VOFS_subpixel;
+  v->cam_x_scroll_low = camera_x_coord_scroll_low;
+  v->cam_x_scroll_hi = camera_x_coord_scroll_hi;
+  v->cam_y_scroll_low = camera_y_coord_scroll_low;
+  v->cam_y_scroll_hi = camera_y_coord_scroll_hi;
+  v->ow_unk1 = overworld_unk1;
+  v->ow_unk1_neg = overworld_unk1_neg;
+  v->ow_unk3 = overworld_unk3;
+  v->ow_unk3_neg = overworld_unk3_neg;
+  v->ow_trans_dir_bits2 = overworld_screen_trans_dir_bits2;
+}
+
+static void Viewport_Load(const Viewport *v) {
+  BG1HOFS_copy2 = v->bg1_hofs;
+  BG1VOFS_copy2 = v->bg1_vofs;
+  BG2HOFS_copy2 = v->bg2_hofs;
+  BG2VOFS_copy2 = v->bg2_vofs;
+  BG1HOFS_copy = v->bg1_hofs_copy;
+  BG1VOFS_copy = v->bg1_vofs_copy;
+  BG2HOFS_copy = v->bg2_hofs_copy;
+  BG2VOFS_copy = v->bg2_vofs_copy;
+  BG1HOFS_subpixel = v->bg1_hofs_subpixel;
+  BG1VOFS_subpixel = v->bg1_vofs_subpixel;
+  camera_x_coord_scroll_low = v->cam_x_scroll_low;
+  camera_x_coord_scroll_hi = v->cam_x_scroll_hi;
+  camera_y_coord_scroll_low = v->cam_y_scroll_low;
+  camera_y_coord_scroll_hi = v->cam_y_scroll_hi;
+  overworld_unk1 = v->ow_unk1;
+  overworld_unk1_neg = v->ow_unk1_neg;
+  overworld_unk3 = v->ow_unk3;
+  overworld_unk3_neg = v->ow_unk3_neg;
+  overworld_screen_trans_dir_bits2 = v->ow_trans_dir_bits2;
+}
+
+static void Viewport_SaveActive(void) {
+  Viewport_Save(&s_viewports[s_active_viewport]);
+}
+
+static void Viewport_Select(int which) {
+  if (which == s_active_viewport)
+    return;
+  Viewport_SaveActive();
+  s_active_viewport = (uint8)which;
+  Viewport_Load(&s_viewports[which]);
+}
+
+// Make the active viewport the primary player's viewport. Used when the guest
+// becomes the initiator of a transition and stays in the primary registers.
+static void Viewport_AdoptActiveAsMain(void) {
+  if (s_active_viewport == kViewport_Main)
+    return;
+  Viewport_SaveActive();
+  s_viewports[kViewport_Main] = s_viewports[kViewport_Guest];
+  s_active_viewport = kViewport_Main;
+}
+
+// Select the viewport that the local display renders. The host renders the
+// primary player's viewport; the guest renders the guest's viewport while it
+// is active. During menus and transitions both systems show the primary view.
+static void Coop_SelectLocalViewport(void) {
+  if (coop_role == kSessionRole_Guest && active && joined && moved)
+    Viewport_Select(kViewport_Guest);
+  else
+    Viewport_Select(kViewport_Main);
+}
+
 void Coop_ResetPlayers(void) {
   joined = swapped = guest_menu = have_items = moved = active = arriving = false;
   memset(guest_pad, 0, sizeof(guest_pad));
   coop_guest_input = 0;
   held_host = held_guest = 0;
+  Viewport_Select(kViewport_Main);
 }
 
 static void PlayerRegisters(PlayerState *p, bool load) {
@@ -128,6 +228,10 @@ void Coop_LatchInput(void) {
 }
 
 void Coop_BeginPlayers(void) {
+  // The engine's primary player always uses the primary viewport while the
+  // frame is simulated. Restore it after a frame that rendered the guest's
+  // local viewport.
+  Viewport_Select(kViewport_Main);
   active = moved = false;
   g_zenv.ppu->player2Count = 0;
   if (guest_menu) {
@@ -156,6 +260,8 @@ void Coop_BeginPlayers(void) {
       memset(guest_pad, 0, 8);
     }
     PlayerRegisters(&guest, false);
+    // Both players begin at the primary player's viewport and then diverge.
+    Viewport_Save(&s_viewports[kViewport_Guest]);
     if (!have_items)
       guest_items = Items();
     joined = have_items = true;
@@ -175,11 +281,18 @@ void Coop_MoveGuest(void) {
   // Host control and edge checks run first. Once an exit has fired, no other
   // control handler can choose another exit during the same simulation tick.
   if (!active || moved || Room() != start_room || main_module_index != start_module ||
-      flag_is_link_immobilized || !Coop_EnterGuest())
+      flag_is_link_immobilized || !Coop_EnterGuest()) {
+    // Make sure the local display ends up with its own viewport even when the
+    // guest was not simulated this tick.
+    Coop_SelectLocalViewport();
     return;
+  }
   moved = true;
+  // Simulate the guest in its own viewport.
+  Viewport_Select(kViewport_Guest);
   if ((filtered_joypad_H & 0x10) && !flag_block_link_menu && !flag_custom_spell_anim_active) {
     // The guest can open the common inventory with their own selected slots.
+    Viewport_Select(kViewport_Main);
     Coop_LeaveGuest();
     Equip(guest_items);
     guest_menu = true;
@@ -188,6 +301,7 @@ void Coop_MoveGuest(void) {
     main_module_index = 14;
     submodule_index = 1;
     active = false;
+    Coop_SelectLocalViewport();
     return;
   }
   Hud_ValidateLoadout();
@@ -213,13 +327,18 @@ void Coop_MoveGuest(void) {
   if ((!Playing() && main_module_index != 14) || Room() != start_room) {
     // Leave the initiator in the engine's primary registers through loading.
     // On the first controllable destination tick both inherit this position.
+    // The initiator's viewport becomes the primary viewport as well.
+    Viewport_AdoptActiveAsMain();
     guest_items = Items();
     Equip(host_items);
     memcpy(g_ram + 0xf0, host_pad, sizeof(host_pad));
     swapped = joined = active = false;
     return;
   }
+  // Restore the host viewport, then pick the viewport rendered by this system.
+  Viewport_Select(kViewport_Main);
   Coop_LeaveGuest();
+  Coop_SelectLocalViewport();
 }
 
 // LinkOam_Main and the graphics selector normally share twelve sprite entries

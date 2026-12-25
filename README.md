@@ -8,7 +8,7 @@
 
 1. Use the same build and game data on both systems. Enable WLAN and choose **Host Game** on the PSP whose save you want to play.
 2. On the second PSP choose **Join Game**, select the host, and choose **Ready**. The host selects **Start Game** and controls file selection and shared story prompts.
-3. Once movement is available, the pale marker identifies the host and the green marker identifies the guest. Stay together on the shared camera. Either player can lead an area transition.
+3. Once movement is available, the pale marker identifies the host and the green marker identifies the guest. Each player has their own viewport, and each PSP renders its own player's view. Either player can lead an area transition.
 4. Press **Start** to choose an item for your own character. Use unassigned **L/R** buttons to cycle items. Each PSP displays its local item in the HUD.
 
 The host owns the save, story progression, upgrades, and unlocked items. Health, magic, and consumables are shared. Players can equip different tools from that inventory. The guest's selections last for the session and their local save stays untouched.

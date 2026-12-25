@@ -135,7 +135,7 @@ One PSP hosts a game. A second PSP discovers and joins it over PSP Ad Hoc withou
 - Both devices use the host's SRAM and file selection. Only the host writes progress to disk. A guest never imports their own progression, writes the host's save to their device, or changes their local save.
 - Acquisitions, permanent upgrades, health, magic, and consumables belong to the party. Each player independently selects tools, bottle slots, and optional button assignments from the shared inventory. Local HUDs show their own selected tool. Changing rooms preserves the selections.
 - Normal gameplay uses synchronized input ticks. The guest requests each tick with its input. The host sends its input and confirms the prior party state. Retransmissions reuse the same sequence and reply. The next request acknowledges the previous step. Both simulations evaluate the same host-first control order. A timeout or disagreement ends the session.
-- The current implementation shares a camera and one inventory screen. The player who opens the inventory controls that screen. The host handles file selection and story prompts. Full campaign coverage remains a test goal.
+- Each player has an independent camera viewport, and each system renders its local player's viewport. One inventory screen is shared; the player who opens it controls that screen. The host handles file selection and story prompts. Full campaign coverage remains a test goal.
 
 ## Area transitions
 
