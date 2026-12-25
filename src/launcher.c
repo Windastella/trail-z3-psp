@@ -802,6 +802,15 @@ static void ToggleWeatherEffects(LauncherCtx *ctx) {
   ctx->options.weather_effects = (uint8)((ctx->options.weather_effects + 1) % 3);
 }
 
+static void ToggleTileRenderer(LauncherCtx *ctx) {
+  ctx->options.tile_renderer = ctx->options.tile_renderer == kTileRenderer_Sdl
+                              ? kTileRenderer_PspGu : kTileRenderer_Sdl;
+}
+
+static const char *TileRendererName(uint8 value) {
+  return value == kTileRenderer_Sdl ? "SDL" : "GU";
+}
+
 static void ToggleOption(LauncherCtx *ctx, int row) {
   if (row == 0) {
     ctx->options.show_fps = !ctx->options.show_fps;
@@ -815,17 +824,15 @@ static void ToggleOption(LauncherCtx *ctx, int row) {
 #else
   else if (row == 1) {
     ToggleWeatherEffects(ctx);
+  } else if (row == 2) {
+    ToggleTileRenderer(ctx);
   }
 #endif
 }
 
 static int ScreenOptions(LauncherCtx *ctx, InputState *in) {
   int selected = 0;
-#ifdef PSP
-  const int count = 3;
-#else
   const int count = 4;
-#endif
   for (;;) {
     uint8 *px = NULL;
     int pitch = 0;
@@ -844,7 +851,9 @@ static int ScreenOptions(LauncherCtx *ctx, InputState *in) {
 #else
       snprintf(entries[1].label, sizeof(entries[1].label), "Weather Effects");
       snprintf(entries[1].value, sizeof(entries[1].value), "%s", WeatherEffectsName(ctx->options.weather_effects));
-      snprintf(entries[2].label, sizeof(entries[2].label), "Back");
+      snprintf(entries[2].label, sizeof(entries[2].label), "Tile Renderer");
+      snprintf(entries[2].value, sizeof(entries[2].value), "%s", TileRendererName(ctx->options.tile_renderer));
+      snprintf(entries[3].label, sizeof(entries[3].label), "Back");
 #endif
       DrawMenuList(ctx, px, pitch, entries, count, selected, 70, 22);
       const char *desc = NULL;
@@ -858,6 +867,8 @@ static int ScreenOptions(LauncherCtx *ctx, InputState *in) {
 #else
       else if (selected == 1)
         desc = "Starting area rain and lightning.";
+      else if (selected == 2)
+        desc = "GU is fast; SDL uses software tile rendering.";
 #endif
       if (desc != NULL)
         DrawTextCentered(ctx, px, pitch, 52, desc, kColDim, 1);

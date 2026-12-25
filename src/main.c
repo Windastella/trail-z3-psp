@@ -149,10 +149,25 @@ static SDL_HitTestResult HitTestCallback(SDL_Window *win, const SDL_Point *pt, v
 
 static void DrawPpuFrameWithPerf() {
 #ifdef PSP
-  // Native PSP rendering: tile/sprite data goes straight to the GE backbuffer.
-  // Complex scanline spans are composited in bounded software strips.
-  PspRenderer_RenderFrame(g_snes_width, g_snes_height, g_ppu_render_flags,
-                          coop_role != 0, g_display_perf ? g_curr_fps : -1);
+  if (g_config.tile_renderer != kTileRenderer_Sdl) {
+    // Native PSP rendering: tile/sprite data goes straight to the GE backbuffer.
+    // Complex scanline spans are composited in bounded software strips.
+    PspRenderer_RenderFrame(g_snes_width, g_snes_height, g_ppu_render_flags,
+                            coop_role != 0, g_display_perf ? g_curr_fps : -1);
+  } else {
+    int render_scale = PpuGetCurrentRenderScale(g_zenv.ppu, g_ppu_render_flags);
+    uint8 *pixel_buffer = 0;
+    int pitch = 0;
+    g_renderer_funcs.BeginDraw(g_snes_width * render_scale,
+                               g_snes_height * render_scale,
+                               &pixel_buffer, &pitch);
+    ZeldaDrawPpuFrame(pixel_buffer, pitch, g_ppu_render_flags);
+    if (coop_role)
+      Coop_DrawMarkers(pixel_buffer, pitch, g_snes_width, g_snes_height);
+    if (g_display_perf)
+      RenderNumber(pixel_buffer + pitch * render_scale, pitch, g_curr_fps, render_scale == 4);
+    g_renderer_funcs.EndDraw();
+  }
 #else
   int render_scale = PpuGetCurrentRenderScale(g_zenv.ppu, g_ppu_render_flags);
   uint8 *pixel_buffer = 0;
@@ -461,6 +476,7 @@ int main(int argc, char** argv) {
   launcher_config.options.show_fps = g_config.display_perf;
   launcher_config.options.show_fps_title = g_config.display_perf_title;
   launcher_config.options.weather_effects = g_config.weather_effects;
+  launcher_config.options.tile_renderer = g_config.tile_renderer;
   PspPlatform_Log("Opening launcher");
   LauncherOutcome launched = Launcher_Run(&launcher_config);
   PspPlatform_Log("Launcher: %s", !launched.start_game ? "Quit" :
@@ -470,6 +486,7 @@ int main(int argc, char** argv) {
   g_config.display_perf = launched.options.show_fps;
   g_config.display_perf_title = launched.options.show_fps_title;
   g_config.weather_effects = launched.options.weather_effects;
+  g_config.tile_renderer = launched.options.tile_renderer;
   if (!launched.start_game) {
     g_renderer_funcs.Destroy();
     SDL_DestroyWindow(window);
@@ -560,10 +577,15 @@ int main(int argc, char** argv) {
     HandleCommand(kKeys_Load + 0, true);
 
 #ifdef PSP
-  // The launcher uses SDL. Release its GU resources before taking over the display.
-  g_renderer_funcs.Destroy();
-  g_renderer_funcs = kPspRendererFuncs;
-  g_renderer_funcs.Initialize(window);
+  if (g_config.tile_renderer == kTileRenderer_Sdl) {
+    PspPlatform_Log("Using SDL tile renderer");
+  } else {
+    // The launcher uses SDL. Release its GU resources before taking over the display.
+    g_renderer_funcs.Destroy();
+    g_renderer_funcs = kPspRendererFuncs;
+    g_renderer_funcs.Initialize(window);
+    PspPlatform_Log("Using PSP GU tile renderer");
+  }
 #endif
   PspPlatform_Log("Entering game loop");
   while(running) {

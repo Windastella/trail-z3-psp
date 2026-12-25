@@ -372,6 +372,10 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
     } else if (StringEqualsNoCase(key, "Shader")) {
       g_config.shader = *value ? value : NULL;
       return true;
+    } else if (StringEqualsNoCase(key, "TileRenderer")) {
+      g_config.tile_renderer = StringEqualsNoCase(value, "SDL") ? kTileRenderer_Sdl :
+                                                             kTileRenderer_PspGu;
+      return true;
     } else if (StringEqualsNoCase(key, "DimFlashes")) {
       return ParseBoolBit(value, &g_config.features0, kFeatures0_DimFlashes);
     } else if (StringEqualsNoCase(key, "WeatherEffects")) {

@@ -44,6 +44,11 @@ enum {
 };
 
 enum {
+  kTileRenderer_PspGu,
+  kTileRenderer_Sdl,
+};
+
+enum {
   kOutputMethod_SDL,
   kOutputMethod_SDLSoftware,
   kOutputMethod_OpenGL,
@@ -71,6 +76,7 @@ typedef struct Config {
   bool display_perf;
   bool display_perf_title;
   uint8 weather_effects;
+  uint8 tile_renderer;
   uint8 enable_msu;
   bool resume_msu;
   bool disable_frame_delay;
