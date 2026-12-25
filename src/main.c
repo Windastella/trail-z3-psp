@@ -18,9 +18,11 @@
 
 #include "config.h"
 #include "assets.h"
+#include "asset_file.h"
 #include "load_gfx.h"
 #include "util.h"
 #include "audio.h"
+#include "launcher.h"
 #ifdef PSP
 #include "platform/psp/psp_platform.h"
 #endif
@@ -329,14 +331,8 @@ int main(int argc, char** argv) {
   // The PSP SDL renderer waits for vblank when presenting; don't sleep twice.
   g_config.disable_frame_delay = true;
 #endif
-  LoadAssets();
-  LoadLinkGraphics();
-
-  ZeldaInitialize();
-  g_zenv.ppu->extraLeftRight = UintMin(g_config.extended_aspect_ratio, kPpuExtraLeftRight);
   g_snes_width = (g_config.extended_aspect_ratio * 2 + 256);
   g_snes_height = (g_config.extend_y ? 240 : 224);
-
 
   // Delay actually setting those features in ram until any snapshots finish playing.
   g_wanted_zelda_features = g_config.features0;
@@ -345,8 +341,7 @@ int main(int argc, char** argv) {
                        g_config.enhanced_mode7 * kPpuRenderFlags_4x4Mode7 |
                        g_config.extend_y * kPpuRenderFlags_Height240 |
                        g_config.no_sprite_limits * kPpuRenderFlags_NoSpriteLimits;
-  ZeldaEnableMsu(g_config.enable_msu);
-  ZeldaSetLanguage(g_config.language);
+  g_display_perf = g_config.display_perf;
 
   if (g_config.fullscreen == 1)
     g_win_flags ^= SDL_WINDOW_FULLSCREEN_DESKTOP;
@@ -409,6 +404,50 @@ int main(int argc, char** argv) {
   if (!g_renderer_funcs.Initialize(window))
     return 1;
 
+#ifdef PSP
+  if (SDL_NumJoysticks() > 0) {
+    SDL_Joystick *psp_joystick = SDL_JoystickOpen(0);
+    if (psp_joystick)
+      SDL_JoystickEventState(SDL_ENABLE);
+    else
+      fprintf(stderr, "Failed to open PSP controller: %s\n", SDL_GetError());
+  }
+#else
+  for (int i = 0; i < SDL_NumJoysticks(); i++)
+    OpenOneGamepad(i);
+#endif
+
+  LauncherConfig launcher_config;
+  memset(&launcher_config, 0, sizeof(launcher_config));
+  launcher_config.window = window;
+  launcher_config.renderer = &g_renderer_funcs;
+  launcher_config.width = g_snes_width;
+  launcher_config.height = g_snes_height;
+  launcher_config.options.show_fps = g_config.display_perf;
+  launcher_config.options.show_fps_title = g_config.display_perf_title;
+  LauncherOutcome launched = Launcher_Run(&launcher_config);
+  g_display_perf = launched.options.show_fps;
+  g_config.display_perf = launched.options.show_fps;
+  g_config.display_perf_title = launched.options.show_fps_title;
+  if (!launched.start_game) {
+    g_renderer_funcs.Destroy();
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+    return 0;
+  }
+  if (launched.role != kSessionRole_None) {
+    fprintf(stderr, "Starting game as %s with %s\n",
+            launched.role == kSessionRole_Host ? "host" : "guest",
+            launched.peer_name[0] ? launched.peer_name : "peer");
+  }
+
+  LoadAssets();
+  LoadLinkGraphics();
+  ZeldaInitialize();
+  g_zenv.ppu->extraLeftRight = UintMin(g_config.extended_aspect_ratio, kPpuExtraLeftRight);
+  ZeldaEnableMsu(g_config.enable_msu);
+  ZeldaSetLanguage(g_config.language);
+
   SDL_AudioDeviceID device = 0;
   SDL_AudioSpec want = { 0 }, have;
   g_audio_mutex = SDL_CreateMutex();
@@ -438,19 +477,6 @@ int main(int argc, char** argv) {
     mkdir("saves", 0755);
 
   ZeldaReadSram();
-
-#ifdef PSP
-  if (SDL_NumJoysticks() > 0) {
-    SDL_Joystick *psp_joystick = SDL_JoystickOpen(0);
-    if (psp_joystick)
-      SDL_JoystickEventState(SDL_ENABLE);
-    else
-      fprintf(stderr, "Failed to open PSP controller: %s\n", SDL_GetError());
-  }
-#else
-  for (int i = 0; i < SDL_NumJoysticks(); i++)
-    OpenOneGamepad(i);
-#endif
 
   bool running = true;
   SDL_Event event;
@@ -907,20 +933,15 @@ static void LoadAssets() {
       Die("Unable to apply zelda3_assets.bps. Please make sure you got the right version of 'zelda3.sfc'");
   }
 
-  static const char kAssetsSig[] = { kAssets_Sig };
-
-  if (length < 16 + 32 + 32 + 8 + kNumberOfAssets * 4 ||
-      memcmp(data, kAssetsSig, 48) != 0 ||
-      *(uint32*)(data + 80) != kNumberOfAssets)
-    Die("Invalid assets file");
+  const char *reason = NULL;
+  if (AssetFile_ValidateData(data, length, &reason) != kAssetFile_Ok)
+    Die(reason);
 
   uint32 offset = 88 + kNumberOfAssets * 4 + *(uint32 *)(data + 84);
 
   for (size_t i = 0; i < kNumberOfAssets; i++) {
     uint32 size = *(uint32 *)(data + 88 + i * 4);
     offset = (offset + 3) & ~3;
-    if ((uint64)offset + size > length)
-      Die("Assets file corruption");
     g_asset_sizes[i] = size;
     g_asset_ptrs[i] = data + offset;
     offset += size;

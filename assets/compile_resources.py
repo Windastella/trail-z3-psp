@@ -768,7 +768,7 @@ def print_all(args):
   print_overworld()
   print_overworld_tables()
 
-def write_assets_to_file(print_header = False):
+def write_assets_to_file(print_header = False, output_path = None):
   key_sig = b''
   all_data = []
   if print_header:
@@ -809,11 +809,11 @@ extern MemBlk FindInAssetArray(int asset, int idx);
       file_data += b'\0'
     file_data += v
 
-  open('../zelda3_assets.dat', 'wb').write(file_data)
+  open(output_path if output_path is not None else '../zelda3_assets.dat', 'wb').write(file_data)
 
 def main(args):
   print_all(args)
-  write_assets_to_file(args.print_assets_header)
+  write_assets_to_file(args.print_assets_header, getattr(args, 'output', None))
 
 if __name__ == "__main__":
   ROM = util.load_rom(sys.argv[1] if len(sys.argv) >= 2 else None)

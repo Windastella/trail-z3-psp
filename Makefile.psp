@@ -49,7 +49,8 @@ endif
 PSP_EXCLUDED_SRCS := src/opengl.c src/glsl_shader.c
 SRCS := $(filter-out $(PSP_EXCLUDED_SRCS),$(wildcard src/*.c snes/*.c)) \
         third_party/opus-1.3.1-stripped/opus_decoder_amalgam.c \
-        src/platform/psp/psp_platform.c
+        src/platform/psp/psp_platform.c \
+        src/platform/psp/psp_adhoc.c
 OBJS := $(patsubst %.c,$(OBJ_DIR)/%.o,$(SRCS))
 
 CFLAGS := -O2 -G0 -g -Wall -MMD -MP \
@@ -65,7 +66,7 @@ LDFLAGS := -L$(PSPDEV)/psp/lib -L$(PSPSDK)/lib -Wl,-zmax-page-size=128
 LIBS := -lSDL2main -lSDL2 -lpspdebug -lGL -lm \
         -lpspvram -lpspaudio -lpspvfpu -lpspdisplay -lpspgu -lpspge \
         -lpsphprm -lpspctrl -lpsppower \
-        -lpspnet -lpspnet_apctl
+        -lpspnet -lpspnet_adhoc -lpspnet_adhocctl -lpspwlan -lpspnet_apctl
 
 .PHONY: all pkg clean
 

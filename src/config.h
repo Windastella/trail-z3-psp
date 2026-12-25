@@ -62,6 +62,7 @@ typedef struct Config {
   uint8 extended_aspect_ratio;
   bool extend_y;
   bool no_sprite_limits;
+  bool display_perf;
   bool display_perf_title;
   uint8 enable_msu;
   bool resume_msu;

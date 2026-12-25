@@ -3,12 +3,14 @@ import util
 import sys
 import os
 
+INVOCATION_CWD = os.getcwd()
 os.chdir(os.path.dirname(__file__))
 
 
 parser = argparse.ArgumentParser(description='Resource tool used to build zelda3_assets.dat', allow_abbrev=False)
 parser.add_argument('-r', '--rom', nargs='?', metavar='ROM')
 parser.add_argument('--extract-from-rom', '-e', action='store_true', help='Extract/overwrite things from the ROM')
+parser.add_argument('--output', metavar='PATH', help='Write zelda3_assets.dat to PATH instead of the repository root')
 
 optional = parser.add_argument_group('Language settings')
 optional.add_argument('--extract-dialogue', action='store_true', help = 'Extract dialogue from a translated ROM')
@@ -23,6 +25,8 @@ optional = parser.add_argument_group('Image handling')
 optional.add_argument('--sprites-from-png', action='store_true', help="When compiling, load sprites from png instead of from ROM")
 
 args = parser.parse_args()
+if args.output and not os.path.isabs(args.output):
+  args.output = os.path.join(INVOCATION_CWD, args.output)
 
 if args.extract_dialogue:
   ROM = util.load_rom(args.rom, True)

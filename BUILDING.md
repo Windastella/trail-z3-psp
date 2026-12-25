@@ -22,6 +22,8 @@ make -j"$(nproc)"
 
 The default build extracts assets only when `zelda3_assets.dat` is missing. Normal play uses the extracted file.
 
+When started, the launcher checks for `zelda3_assets.dat` first. If it is missing and `roms/zelda3.sfc` (or `zelda3.sfc`) is present, the launcher runs `assets/restool.py` with `--output` to write a temporary file, validates it, and renames it into place. The launcher also provides Single Player, Host Game, Join Game, and Options; on Linux, Host/Join use a simulated peer so the lobby UI can be exercised without PSP hardware (set `ZELDA3_SIM_NO_HOSTS=1` to test the empty scan state). The Options screen toggles the in-game FPS counter (also `DisplayPerf` in `zelda3.ini`) and the window-title FPS counter (`DisplayPerfInTitle`).
+
 ## Development
 
 - `make -j"$(nproc)" zelda3` compiles the executable without a ROM or assets. CI uses this target.
@@ -35,7 +37,7 @@ The PSP build cross-compiles the game with a [pspdev](https://github.com/pspdev/
 ## Prerequisites
 
 - A pspdev toolchain that includes PSPSDK and the SDL2 port. Prebuilt toolchains are published at <https://github.com/pspdev/pspdev/releases>.
-- Python 3 with Pillow and PyYAML on the host machine to extract `zelda3_assets.dat`. The current PSP build loads an already extracted `zelda3_assets.dat` placed next to the EBOOT; on-PSP first-run conversion from `ms0:/roms/zelda3.sfc` is specified in [SPEC.md](SPEC.md) but is not implemented yet.
+- Python 3 with Pillow and PyYAML on the host machine to extract `zelda3_assets.dat`. The launcher checks for `zelda3_assets.dat` next to the EBOOT and looks for a ROM at `ms0:/roms/zelda3.sfc` when it is missing. On-device conversion uses a compatible `zelda3_assets.bps` next to the EBOOT via `ApplyBps`; if no patch is present, extract `zelda3_assets.dat` on the host and copy it next to `EBOOT.PBP`.
 
 Point `PSPDEV` at the toolchain and put its `bin` directory on your `PATH`:
 
@@ -88,7 +90,7 @@ The version in `package.json` is written to `APP_VER` in the PSP `PARAM.SFO`. Us
    ms0:/PSP/GAME/Zelda3/zelda3.ini          (optional; defaults are used otherwise)
    ```
 
-   The game reads `zelda3_assets.dat`, `zelda3.ini`, and stores saves in `saves/` relative to the directory containing `EBOOT.PBP`. If `zelda3_assets.dat` is missing, the game shows an error on the PSP screen instead of starting (first-run conversion from `ms0:/roms/zelda3.sfc` is still on the roadmap in [SPEC.md](SPEC.md)).
+   The game reads `zelda3_assets.dat`, `zelda3.ini`, and stores saves in `saves/` relative to the directory containing `EBOOT.PBP`. If `zelda3_assets.dat` is missing, the launcher shows the expected ROM path (`ms0:/roms/zelda3.sfc`) with **Check Again** and **Quit**. Place a supported US ROM there to convert it on-device (with `zelda3_assets.bps` beside the EBOOT), or copy `zelda3_assets.dat` next to `EBOOT.PBP`.
 
 3. Launch **Zelda 3 PSP** from the PSP XMB (**Game → Memory Stick**). Press **HOME** to exit to the XMB.
 
@@ -110,7 +112,8 @@ The gamepad bindings can be changed with the `[GamepadMap]` section of `zelda3.i
 
 ## PSP notes
 
-- Single-player play works without WLAN; Ad Hoc co-op is not implemented yet.
+- The launcher opens before gameplay with **Single Player**, **Host Game**, **Join Game**, **Options**, and **Quit**. Single-player play works without WLAN; Host Game and Join Game use PSP Ad Hoc and require WLAN enabled. The launcher sets up the session and lobby; two-player shared-world gameplay is not implemented in this release.
+- **Options** toggles the in-game FPS counter and, on desktop builds, the window-title FPS counter. The same defaults can be set with `DisplayPerf` and `DisplayPerfInTitle` in `zelda3.ini`.
 - `EnhancedMode7 = 1` in `zelda3.ini` is ignored on PSP because the 4x4 mode7 texture exceeds the PSP renderer's 512x512 texture limit.
 - `OutputMethod` is always SDL on PSP; `Shader` only applies to desktop OpenGL builds.
 - Saves are written to `ms0:/PSP/GAME/<folder>/saves/` next to the EBOOT.

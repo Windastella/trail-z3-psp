@@ -2,9 +2,11 @@
 
 [Windastella/zelda3-psp](https://github.com/Windastella/zelda3-psp) is a fork of [snesrev/zelda3](https://github.com/snesrev/zelda3), the C reimplementation of *The Legend of Zelda: A Link to the Past*. This fork aims to bring the game to PlayStation Portable and add two-player local co-op over PSP Ad Hoc.
 
-**Current status** — Linux and PSP build targets are supported. The PSP build packages the game as `EBOOT.PBP` for single-player play with PSP controls, display, audio, and offline saves. Ad Hoc two-player co-op is still planned.
+**Current status** — Linux and PSP build targets are supported. The PSP build packages the game as `EBOOT.PBP` with PSP controls, display, audio, offline saves, first-run game data setup, and the controller-driven connection launcher (Single Player, Host Game, Join Game, and Options). Host/Join establish the Ad Hoc session and lobby; two-player shared-world gameplay is still planned.
 
 ## What this fork adds to the roadmap
+
+The launcher, its Options screen (including the FPS counter toggles), and first-run game data setup are implemented. Two-player co-op gameplay over Ad Hoc remains planned.
 
 | Goal | Planned behavior |
 | --- | --- |
