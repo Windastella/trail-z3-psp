@@ -67,7 +67,7 @@ npm run clean:psp      # remove build/psp and generated package files
 npm run version        # print the version from package.json
 ```
 
-The version in `package.json` is written to `APP_VER` in the PSP `PARAM.SFO`. Use `npm version patch|minor|major` to bump it.
+The version in `package.json` appears on the launcher main menu and is written to `APP_VER` in the PSP `PARAM.SFO`. Use `npm version patch|minor|major` to bump it.
 
 ## PSP output and installation
 

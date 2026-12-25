@@ -12,6 +12,10 @@ SDLFLAGS:=$(shell sdl2-config --libs) -lm
 all: $(TARGET_EXEC) zelda3_assets.dat
 $(TARGET_EXEC): $(OBJS)
 	$(CC) $^ -o $@ $(LDFLAGS) $(SDLFLAGS)
+
+LAUNCHER_OBJ := src/launcher.o
+include version.mk
+
 %.o : %.c
 	$(CC) -c $(CFLAGS) $< -o $@
 

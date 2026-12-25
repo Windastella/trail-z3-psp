@@ -770,7 +770,7 @@ static int ScreenMain(LauncherCtx *ctx, InputState *in) {
     uint8 *px = NULL;
     int pitch = 0;
     if (FrameBegin(ctx, &px, &pitch)) {
-      DrawHeader(ctx, px, pitch, "ZELDA 3 PSP", "A Link to the Past");
+      DrawHeader(ctx, px, pitch, "ZELDA 3 PSP", "A Link to the Past  v" APP_VERSION);
       MenuEntry entries[5];
       memset(entries, 0, sizeof(entries));
       for (int i = 0; i < 5; i++)
