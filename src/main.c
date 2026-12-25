@@ -545,6 +545,10 @@ int main(int argc, char** argv) {
   uint32 lastTick = SDL_GetTicks();
   uint32 curTick = 0;
   uint32 frameCtr = 0;
+#ifdef PSP
+  uint32 coop_frames = 0, coop_net_ms = 0, coop_sim_ms = 0, coop_draw_ms = 0;
+  uint32 coop_max_net_ms = 0;
+#endif
   bool audiopaused = true;
 
   if (g_config.autosave)
@@ -622,6 +626,9 @@ int main(int argc, char** argv) {
       g_gamepad_buttons = 0;
     inputs |= g_gamepad_buttons;
 
+#ifdef PSP
+    uint32 net_start = coop_role ? SDL_GetTicks() : 0;
+#endif
     if (coop_role) {
       uint16 synced = inputs;
       if (!Coop_Frame(&synced)) {
@@ -632,6 +639,9 @@ int main(int argc, char** argv) {
     }
     if (frameCtr == 0)
       PspPlatform_Log("Running first game frame");
+#ifdef PSP
+    uint32 sim_start = coop_role ? SDL_GetTicks() : 0;
+#endif
     SDL_LockMutex(g_audio_mutex);
     bool is_replay = ZeldaRunFrame(inputs);
     SDL_UnlockMutex(g_audio_mutex);
@@ -644,7 +654,27 @@ int main(int argc, char** argv) {
 
     if (frameCtr == 1)
       PspPlatform_Log("Rendering first game frame");
+#ifdef PSP
+    uint32 draw_start = coop_role ? SDL_GetTicks() : 0;
+#endif
     DrawPpuFrameWithPerf();
+#ifdef PSP
+    if (coop_role) {
+      uint32 net_ms = sim_start - net_start;
+      coop_net_ms += net_ms;
+      if (net_ms > coop_max_net_ms)
+        coop_max_net_ms = net_ms;
+      coop_sim_ms += draw_start - sim_start;
+      coop_draw_ms += SDL_GetTicks() - draw_start;
+      if (++coop_frames == 300 || frameCtr == 60) {
+        PspPlatform_Log("Co-op %u frames, average ms: exchange %u, simulation %u, presentation %u, peak exchange %u",
+                        (unsigned)coop_frames, (unsigned)(coop_net_ms / coop_frames),
+                        (unsigned)(coop_sim_ms / coop_frames),
+                        (unsigned)(coop_draw_ms / coop_frames), (unsigned)coop_max_net_ms);
+        coop_frames = coop_net_ms = coop_sim_ms = coop_draw_ms = coop_max_net_ms = 0;
+      }
+    }
+#endif
     if (frameCtr == 1 || frameCtr == 60 || frameCtr == 600 || frameCtr % 3600 == 0)
       PspPlatform_Log("Rendered frame %u, module %u", (unsigned)frameCtr, main_module_index);
 

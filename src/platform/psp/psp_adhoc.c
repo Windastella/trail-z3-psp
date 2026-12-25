@@ -52,6 +52,7 @@ static bool s_advertising;
 static bool s_guest_connected;
 static bool s_start_sent;
 static bool s_start_acked;
+static bool s_game_started;
 static bool s_adhoc_joined;
 static unsigned char s_remote_mac[6];
 static SessionPeer s_hosts[kSessionMaxHosts];
@@ -160,6 +161,7 @@ static void ResetSession(void) {
   s_adhoc_joined = false;
   s_role = kSessionRole_None;
   s_game_id = 0;
+  s_game_started = false;
   s_advertising = false;
   s_guest_connected = false;
   s_start_sent = false;
@@ -575,13 +577,15 @@ static uint32 PspPoll(void) {
 
 uint32 Adhoc_GameId(void) { return s_game_id; }
 
+void Adhoc_ConfirmGameStarted(void) { s_game_started = true; }
+
 void Adhoc_SendGame(const void *data, int size) {
   sceNetAdhocPdpSend(s_game_pdp, s_remote_mac, kAdhocPort + 1, (void *)data, size, 0, 1);
 }
 
 int Adhoc_ReceiveGame(void *data, int capacity) {
   // A lost lobby ACK must not strand the host in the start screen.
-  if (s_role == kSessionRole_Guest) {
+  if (s_role == kSessionRole_Guest && !s_game_started) {
     DrainPackets();
     if (s_events & kSessionEvent_HostStarted) {
       s_events &= ~kSessionEvent_HostStarted;
@@ -591,7 +595,8 @@ int Adhoc_ReceiveGame(void *data, int capacity) {
   unsigned char mac[6];
   unsigned short port;
   unsigned int len = capacity;
-  int r = sceNetAdhocPdpRecv(s_game_pdp, mac, &port, data, &len, 0, 1);
+  // Wake as soon as a packet arrives, with a bounded wait for retries and events.
+  int r = sceNetAdhocPdpRecv(s_game_pdp, mac, &port, data, &len, 2000, 0);
   return r >= 0 && port == kAdhocPort + 1 && !memcmp(mac, s_remote_mac, 6) ? (int)len : 0;
 }
 

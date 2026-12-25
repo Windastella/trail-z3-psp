@@ -27,6 +27,7 @@ void Coop_DrawMarkers(uint8 *pixels, int pitch, int width, int height);
 
 #ifdef PSP
 uint32 Adhoc_GameId(void);
+void Adhoc_ConfirmGameStarted(void);
 void Adhoc_SendGame(const void *data, int size);
 int Adhoc_ReceiveGame(void *data, int capacity);
 #endif

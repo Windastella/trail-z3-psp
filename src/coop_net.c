@@ -8,6 +8,10 @@
 // N+1 acknowledges N. A lost reply only needs the previous reply to be resent.
 // Bootstrap uses the same ordering for 16 chunks of the host's SRAM.
 enum { kChunk = 512, kBootstrap = 8192 / kChunk, kGameMagic = 0x5a334332 };
+enum {
+  kBootstrapRetryMs = 40, kInitialRetryMs = 24,
+  kMinRetryMs = 8, kMaxRetryMs = 80, kExchangeTimeoutMs = 6000,
+};
 typedef struct GamePacket {
   uint32 magic, game, sequence, features;
   CoopParty party;
@@ -22,6 +26,7 @@ uint16 coop_guest_input;
 static uint32 sequence, game_id;
 static GamePacket last_reply;
 static int last_size;
+static uint32 gameplay_retry_ms;
 
 #ifdef PSP
 #define Send Adhoc_SendGame
@@ -55,20 +60,35 @@ static bool Exchange(uint16 *input) {
     .party = Coop_Party() };
   if (host && loading)
     memcpy(out.data, g_zenv.sram + sequence * kChunk, kChunk);
-  uint32 start = SDL_GetTicks(), sent = start - 40;
-  while (SDL_GetTicks() - start < 6000) {
+  uint32 retry_ms = loading ? kBootstrapRetryMs : gameplay_retry_ms;
+  uint32 start = SDL_GetTicks(), sent = start - retry_ms;
+  unsigned attempts = 0;
+  uint32 last_event_check = start;
+  while (true) {
     uint32 now = SDL_GetTicks();
-    if (!host && now - sent >= 40) {
+    if (now - start >= kExchangeTimeoutMs)
+      return false;
+    if (!host && now - sent >= retry_ms) {
       Send(&out, header);
       sent = now;
+      if (++attempts > 1 && !loading)
+        retry_ms = IntMin(retry_ms * 2, kMaxRetryMs);
     }
     GamePacket in;
     int len = Receive(&in, sizeof(in));
-    if (len <= 0) {
+    // Keep quit responsive during long waits, including a queue of stale packets.
+    if (now - last_event_check >= 8) {
       SDL_PumpEvents();
       if (SDL_HasEvent(SDL_QUIT))
         return false;
-      SDL_Delay(1);
+      last_event_check = now;
+    }
+    if (len <= 0) {
+#ifdef PSP
+      // A socket error can return immediately instead of waiting for the timeout.
+      if (SDL_GetTicks() == now)
+#endif
+        SDL_Delay(1);
       continue;
     }
     if (len < header || in.magic != kGameMagic || in.game != game_id || in.reply != !host)
@@ -95,9 +115,20 @@ static bool Exchange(uint16 *input) {
       last_size = size;
       Send(&out, size);
     } else if (loading) {
+#ifdef PSP
+      if (sequence == 0)
+        Adhoc_ConfirmGameStarted();
+#endif
       memcpy(g_zenv.sram + sequence * kChunk, in.data, kChunk);
       g_wanted_zelda_features = in.features;
     } else {
+      // A resent request makes the reply's round-trip time ambiguous.
+      if (attempts == 1) {
+        uint32 round_trip_ms = SDL_GetTicks() - sent;
+        uint32 target_ms = IntMin(IntMax(round_trip_ms * 2 + 4, kMinRetryMs), kMaxRetryMs);
+        // React quickly to slower replies and lower the timeout gradually.
+        gameplay_retry_ms = IntMax(target_ms, (gameplay_retry_ms * 7 + target_ms) / 8);
+      }
       coop_guest_input = *input;
       *input = in.input;
       coop_music_playing = in.music;
@@ -105,7 +136,6 @@ static bool Exchange(uint16 *input) {
     sequence++;
     return true;
   }
-  return false;
 }
 
 bool Coop_Start(SessionRole role) {
@@ -114,6 +144,7 @@ bool Coop_Start(SessionRole role) {
     return true;
   Coop_ResetPlayers();
   sequence = last_size = 0;
+  gameplay_retry_ms = kInitialRetryMs;
   g_wanted_zelda_features |= kFeatures0_SwitchLR;
 #ifdef PSP
   game_id = Adhoc_GameId();
