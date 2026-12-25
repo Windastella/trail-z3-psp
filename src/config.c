@@ -374,6 +374,14 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
       return true;
     } else if (StringEqualsNoCase(key, "DimFlashes")) {
       return ParseBoolBit(value, &g_config.features0, kFeatures0_DimFlashes);
+    } else if (StringEqualsNoCase(key, "WeatherEffects")) {
+      if (StringEqualsNoCase(value, "Off") || StringEqualsNoCase(value, "None"))
+        g_config.weather_effects = kWeatherEffects_Off;
+      else if (StringEqualsNoCase(value, "Reduced"))
+        g_config.weather_effects = kWeatherEffects_Reduced;
+      else
+        g_config.weather_effects = kWeatherEffects_Full;
+      return true;
     }
   } else if (section == 2) {
     if (StringEqualsNoCase(key, "EnableAudio")) {

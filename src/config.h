@@ -38,6 +38,12 @@ enum {
 };
 
 enum {
+  kWeatherEffects_Full,
+  kWeatherEffects_Reduced,
+  kWeatherEffects_Off,
+};
+
+enum {
   kOutputMethod_SDL,
   kOutputMethod_SDLSoftware,
   kOutputMethod_OpenGL,
@@ -64,6 +70,7 @@ typedef struct Config {
   bool no_sprite_limits;
   bool display_perf;
   bool display_perf_title;
+  uint8 weather_effects;
   uint8 enable_msu;
   bool resume_msu;
   bool disable_frame_delay;

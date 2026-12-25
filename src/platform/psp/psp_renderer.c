@@ -72,6 +72,7 @@ typedef struct PspLineState {
   uint8 extraLeftCur, extraRightCur, extraBottomCur;
   uint8 mode;
   uint8 forcedBlank;
+  uint8 subBackdrop;
   uint32 windowsel;
   BgLayer bgLayer[4];
   uint8 spriteCount;
@@ -110,7 +111,7 @@ typedef struct PspBgEnsureKey {
   uint16 hScroll, vScroll, tilemapAdr, tileAdr, tileRow;
   uint8 wider, higher, valid;
 } PspBgEnsureKey;
-static PspBgEnsureKey s_bgEnsure[3];
+static PspBgEnsureKey s_bgEnsure[6];
 static PspClutKey s_clutKeys[kClutPoolSize];
 static uint16 s_clutData[kClutPoolSize][kClutEntries] __attribute__((aligned(64)));
 static uint32 s_list[kListWords] __attribute__((aligned(64)));
@@ -332,28 +333,32 @@ static void PspEnsureBgTilesForRow(Ppu *ppu, const PspLineState *ls, int layer, 
 
 static void PspEnsureLineAtlas(Ppu *ppu, PspLineState *ls, const PpuSpriteSliver *slivers,
                                int count, int y) {
-  for (int layer = 0; layer < 3; layer++) {
-    if (!(ls->screenEnabled[0] & (1 << layer)))
+  for (int sub = 0; sub < 2; sub++) {
+    if (sub && !ls->subBackdrop)
       continue;
-    const BgLayer *bgl = &ls->bgLayer[layer];
-    // The reference compositor passes the 1-based scanline to the background
-    // sampler, so buffer row y samples source line y + 1.
-    uint16 tileRow = (uint16)((y + 1 + bgl->vScroll) >> 3);
-    PspBgEnsureKey *key = &s_bgEnsure[layer];
-    if (key->valid && key->hScroll == bgl->hScroll && key->vScroll == bgl->vScroll &&
-        key->tileRow == tileRow && key->tilemapAdr == bgl->tilemapAdr &&
-        key->tileAdr == bgl->tileAdr && key->wider == bgl->tilemapWider &&
-        key->higher == bgl->tilemapHigher)
-      continue;
-    PspEnsureBgTilesForRow(ppu, ls, layer, y + 1);
-    key->hScroll = bgl->hScroll;
-    key->vScroll = bgl->vScroll;
-    key->tilemapAdr = bgl->tilemapAdr;
-    key->tileAdr = bgl->tileAdr;
-    key->tileRow = tileRow;
-    key->wider = bgl->tilemapWider;
-    key->higher = bgl->tilemapHigher;
-    key->valid = 1;
+    for (int layer = 0; layer < 3; layer++) {
+      if (!(ls->screenEnabled[sub] & (1 << layer)))
+        continue;
+      const BgLayer *bgl = &ls->bgLayer[layer];
+      // The reference compositor passes the 1-based scanline to the background
+      // sampler, so buffer row y samples source line y + 1.
+      uint16 tileRow = (uint16)((y + 1 + bgl->vScroll) >> 3);
+      PspBgEnsureKey *key = &s_bgEnsure[sub * 3 + layer];
+      if (key->valid && key->hScroll == bgl->hScroll && key->vScroll == bgl->vScroll &&
+          key->tileRow == tileRow && key->tilemapAdr == bgl->tilemapAdr &&
+          key->tileAdr == bgl->tileAdr && key->wider == bgl->tilemapWider &&
+          key->higher == bgl->tilemapHigher)
+        continue;
+      PspEnsureBgTilesForRow(ppu, ls, layer, y + 1);
+      key->hScroll = bgl->hScroll;
+      key->vScroll = bgl->vScroll;
+      key->tilemapAdr = bgl->tilemapAdr;
+      key->tileAdr = bgl->tileAdr;
+      key->tileRow = tileRow;
+      key->wider = bgl->tilemapWider;
+      key->higher = bgl->tilemapHigher;
+      key->valid = 1;
+    }
   }
   for (int i = 0; i < count; i++)
     PspEnsureSpriteTile(ppu, ls, &slivers[i]);
@@ -422,7 +427,30 @@ static int PspGetClut(const Ppu *ppu, const PspLineState *ls, int layer, int pal
   uint8 bright[64], brightHalf[64];
   PspBuildBrightness(ls->brightness, bright, brightHalf);
 
-  if (layer == 3) {
+  if (layer == 4) {
+    // Subscreen BG1 blended over the main backdrop. This is used when only
+    // the backdrop layer has color math enabled; main layers are drawn later
+    // over this composite and need no math of their own.
+    const uint8 *map = ls->halfColor ? brightHalf : bright;
+    uint32 r0 = ppu->cgram[0] & 31;
+    uint32 g0 = (ppu->cgram[0] >> 5) & 31;
+    uint32 b0 = (ppu->cgram[0] >> 10) & 31;
+    for (int i = 1; i < 16; i++) {
+      uint16 color = ppu->cgram[palette * 16 + i];
+      uint32 sr = color & 31, sg = (color >> 5) & 31, sb = (color >> 10) & 31;
+      uint32 r, g, b;
+      if (ls->subtractColor) {
+        r = r0 >= sr ? r0 - sr : 0;
+        g = g0 >= sg ? g0 - sg : 0;
+        b = b0 >= sb ? b0 - sb : 0;
+      } else {
+        r = r0 + sr;
+        g = g0 + sg;
+        b = b0 + sb;
+      }
+      out[i] = PspPackColor5551(map[r], map[g], map[b]);
+    }
+  } else if (layer == 3) {
     // Sprites: all 8 palettes encoded as palette * 16 + pixel.
     for (int p = 0; p < 8; p++) {
       int mathLayer = p >= 4 ? 4 : 6;
@@ -496,17 +524,26 @@ static bool PspColorWindowNormal(const PspLineState *ls) {
   return clip_on && math_on;
 }
 
-static uint8 PspClassifyLine(const PspLineState *ls) {
+static uint8 PspClassifyLine(PspLineState *ls) {
   if (ls->mode != 1 || ls->mosaicEnabled != 0)
     return kLine_Software;
   if (PspWindowActive(ls) || !PspColorWindowNormal(ls))
     return kLine_Software;
-  // Color-math with a rendered subscreen needs per-pixel main/subscreen
-  // resolution. Keep those spans on the exact reference compositor until the
-  // GE pass can reproduce every main-layer math eligibility case.
   bool sub_rendered = ls->preventMathMode != 3 && ls->addSubscreen &&
                       ls->mathEnabled != 0 && ls->screenEnabled[1] != 0;
-  return sub_rendered ? kLine_Software : kLine_NativeFixed;
+  if (sub_rendered) {
+    // Fast path: BG1 is the only subscreen layer and only the backdrop has
+    // color math. Draw a native backdrop+subscreen composite and render the
+    // main layers and sprites over it.
+    if (ls->mathEnabled == 0x20 && ls->screenEnabled[1] == 0x01) {
+      ls->subBackdrop = 1;
+      return kLine_NativeFixed;
+    }
+    // Other rendered-subscreen combinations need per-pixel main/subscreen
+    // resolution; keep those spans on the exact reference compositor.
+    return kLine_Software;
+  }
+  return kLine_NativeFixed;
 }
 
 static void PspProcessLine(Ppu *ppu, int line) {
@@ -656,7 +693,7 @@ static void PspAtlasHashPin(int tex, PspVertex *v, int vertex_count) {
 }
 
 static void PspDrawBgVerts(const PspLineState *ls, int layer, int palette, int y0, int y1,
-                           const PspVertex *verts, int vertex_count) {
+                           const PspVertex *verts, int vertex_count, bool subClut) {
   if (vertex_count <= 0)
     return;
   bool pin = PspAtlasHashPinNeeded(kTextureBg);
@@ -669,7 +706,8 @@ static void PspDrawBgVerts(const PspLineState *ls, int layer, int palette, int y
                       : s_viewportX + (s_extraLeftRight - ls->extraLeftCur);
   int aw = layer == 2 ? 256 : 256 + ls->extraLeftCur + ls->extraRightCur;
   sceGuScissor(ax, s_viewportY + y0, aw, y1 - y0);
-  int clut = PspGetClut(g_zenv.ppu, ls, layer, palette);
+  int clut = subClut ? PspGetClut(g_zenv.ppu, ls, 4, palette)
+                     : PspGetClut(g_zenv.ppu, ls, layer, palette);
   sceGuClutLoad(2, s_clutData[clut]);
   PspVertex *v = sceGuGetMemory(bytes);
   memcpy(v, verts, (size_t)(vertex_count * sizeof(PspVertex)));
@@ -722,8 +760,58 @@ static void PspDrawBgSpanLayer(const PspSpan *sp, int layer, bool prioHigh) {
   }
   for (int palette = 0; palette < 8; palette++) {
     if (counts[palette])
-      PspDrawBgVerts(ls, layer, palette, sp->y0, sp->y1, s_bgVerts[palette], counts[palette]);
+      PspDrawBgVerts(ls, layer, palette, sp->y0, sp->y1, s_bgVerts[palette], counts[palette], false);
   }
+}
+
+static void PspDrawSubBackdropSpan(const PspSpan *sp) {
+  const PspLineState *ls = sp->state;
+  if (!ls->subBackdrop || !(ls->screenEnabled[1] & 1))
+    return;
+  int layer = 0;
+  int xMin, xMax;
+  PspBgLayerExtent(ls, layer, &xMin, &xMax);
+  int hScroll = ls->bgLayer[layer].hScroll;
+  int vScroll = ls->bgLayer[layer].vScroll;
+  int rem = (xMin + hScroll) % 8;
+  if (rem < 0) rem += 8;
+  int startX = xMin - rem;
+  rem = (sp->y0 + 1 + vScroll) % 8;
+  if (rem < 0) rem += 8;
+  int startY = sp->y0 - rem;
+  int counts[8] = { 0 };
+  for (int screenY = startY; screenY < sp->y1; screenY += 8) {
+    for (int screenX = startX; screenX < xMax; screenX += 8) {
+      uint16 tile = PspBgTileWord(g_zenv.ppu, ls, layer, screenX, screenY + 1);
+      int palette = (tile & 0x1c00) >> 10;
+      int vc = counts[palette];
+      if (vc + 2 > kTileVerts)
+        continue;
+      int slot = PspBgSlotForTile(layer, tile & 0x3ff);
+      int u0 = (slot & (kAtlasTilesPerRow - 1)) * 8;
+      int v0 = (slot >> 6) * 8;
+      int u1 = u0 + 8, v1 = v0 + 8;
+      if (tile & 0x4000) { int t = u0; u0 = u1; u1 = t; }
+      if (tile & 0x8000) { int t = v0; v0 = v1; v1 = t; }
+      int x = s_viewportX + s_extraLeftRight + screenX;
+      int y = s_viewportY + screenY;
+      PspVertex *a = &s_bgVerts[palette][vc];
+      a[0].u = (uint16)u0; a[0].v = (uint16)v0;
+      a[0].x = (int16)x; a[0].y = (int16)y; a[0].z = 0;
+      a[1].u = (uint16)u1; a[1].v = (uint16)v1;
+      a[1].x = (int16)(x + 8); a[1].y = (int16)(y + 8); a[1].z = 0;
+      counts[palette] = vc + 2;
+    }
+  }
+  for (int palette = 0; palette < 8; palette++) {
+    if (counts[palette])
+      PspDrawBgVerts(ls, layer, palette, sp->y0, sp->y1, s_bgVerts[palette], counts[palette], true);
+  }
+}
+
+static void PspDrawSubBackdrops(void) {
+  for (int i = 0; i < s_spanCount; i++)
+    PspDrawSubBackdropSpan(&s_spans[i]);
 }
 
 static void PspDrawSpriteVerts(int tex, const PspLineState *ls, const PspVertex *verts,
@@ -820,6 +908,7 @@ static void PspDrawBackdrops(void) {
 
 static bool PspBgStateEqual(const PspLineState *a, const PspLineState *b) {
   if (a->kind != b->kind ||
+      a->subBackdrop != b->subBackdrop ||
       a->screenEnabled[0] != b->screenEnabled[0] ||
       a->screenEnabled[1] != b->screenEnabled[1] ||
       a->mathEnabled != b->mathEnabled ||
@@ -937,6 +1026,7 @@ static void PspDrawOverlays(bool coop, int fps) {
 
 static void PspDrawNativeFrame(void) {
   PspDrawBackdrops();
+  PspDrawSubBackdrops();
   static const uint8 kPriorityOrder[] = { 1, 2, 6, 7, 8, 10, 11, 12, 14, 15 };
   for (size_t i = 0; i < countof(kPriorityOrder); i++) {
     int level = kPriorityOrder[i];

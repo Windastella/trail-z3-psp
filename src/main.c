@@ -460,6 +460,7 @@ int main(int argc, char** argv) {
   launcher_config.height = g_snes_height;
   launcher_config.options.show_fps = g_config.display_perf;
   launcher_config.options.show_fps_title = g_config.display_perf_title;
+  launcher_config.options.weather_effects = g_config.weather_effects;
   PspPlatform_Log("Opening launcher");
   LauncherOutcome launched = Launcher_Run(&launcher_config);
   PspPlatform_Log("Launcher: %s", !launched.start_game ? "Quit" :
@@ -468,6 +469,7 @@ int main(int argc, char** argv) {
   g_display_perf = launched.options.show_fps;
   g_config.display_perf = launched.options.show_fps;
   g_config.display_perf_title = launched.options.show_fps_title;
+  g_config.weather_effects = launched.options.weather_effects;
   if (!launched.start_game) {
     g_renderer_funcs.Destroy();
     SDL_DestroyWindow(window);

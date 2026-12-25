@@ -793,6 +793,15 @@ static int ScreenMain(LauncherCtx *ctx, InputState *in) {
   }
 }
 
+static const char *WeatherEffectsName(uint8 value) {
+  return value == kWeatherEffects_Off ? "Off" :
+         value == kWeatherEffects_Reduced ? "Reduced" : "Full";
+}
+
+static void ToggleWeatherEffects(LauncherCtx *ctx) {
+  ctx->options.weather_effects = (uint8)((ctx->options.weather_effects + 1) % 3);
+}
+
 static void ToggleOption(LauncherCtx *ctx, int row) {
   if (row == 0) {
     ctx->options.show_fps = !ctx->options.show_fps;
@@ -800,6 +809,12 @@ static void ToggleOption(LauncherCtx *ctx, int row) {
 #ifndef PSP
   else if (row == 1) {
     ctx->options.show_fps_title = !ctx->options.show_fps_title;
+  } else if (row == 2) {
+    ToggleWeatherEffects(ctx);
+  }
+#else
+  else if (row == 1) {
+    ToggleWeatherEffects(ctx);
   }
 #endif
 }
@@ -807,25 +822,29 @@ static void ToggleOption(LauncherCtx *ctx, int row) {
 static int ScreenOptions(LauncherCtx *ctx, InputState *in) {
   int selected = 0;
 #ifdef PSP
-  const int count = 2;
-#else
   const int count = 3;
+#else
+  const int count = 4;
 #endif
   for (;;) {
     uint8 *px = NULL;
     int pitch = 0;
     if (FrameBegin(ctx, &px, &pitch)) {
       DrawHeader(ctx, px, pitch, "OPTIONS", "Launcher settings");
-      MenuEntry entries[3];
+      MenuEntry entries[4];
       memset(entries, 0, sizeof(entries));
       snprintf(entries[0].label, sizeof(entries[0].label), "FPS Counter");
       snprintf(entries[0].value, sizeof(entries[0].value), "%s", ctx->options.show_fps ? "On" : "Off");
 #ifndef PSP
       snprintf(entries[1].label, sizeof(entries[1].label), "FPS In Window Title");
       snprintf(entries[1].value, sizeof(entries[1].value), "%s", ctx->options.show_fps_title ? "On" : "Off");
-      snprintf(entries[2].label, sizeof(entries[2].label), "Back");
+      snprintf(entries[2].label, sizeof(entries[2].label), "Weather Effects");
+      snprintf(entries[2].value, sizeof(entries[2].value), "%s", WeatherEffectsName(ctx->options.weather_effects));
+      snprintf(entries[3].label, sizeof(entries[3].label), "Back");
 #else
-      snprintf(entries[1].label, sizeof(entries[1].label), "Back");
+      snprintf(entries[1].label, sizeof(entries[1].label), "Weather Effects");
+      snprintf(entries[1].value, sizeof(entries[1].value), "%s", WeatherEffectsName(ctx->options.weather_effects));
+      snprintf(entries[2].label, sizeof(entries[2].label), "Back");
 #endif
       DrawMenuList(ctx, px, pitch, entries, count, selected, 70, 22);
       const char *desc = NULL;
@@ -834,6 +853,11 @@ static int ScreenOptions(LauncherCtx *ctx, InputState *in) {
 #ifndef PSP
       else if (selected == 1)
         desc = "Show the FPS counter in the window title.";
+      else if (selected == 2)
+        desc = "Starting area rain and lightning.";
+#else
+      else if (selected == 1)
+        desc = "Starting area rain and lightning.";
 #endif
       if (desc != NULL)
         DrawTextCentered(ctx, px, pitch, 52, desc, kColDim, 1);

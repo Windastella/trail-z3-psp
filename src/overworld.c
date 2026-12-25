@@ -12,6 +12,7 @@
 #include "player_oam.h"
 #include "snes/snes_regs.h"
 #include "assets.h"
+#include "config.h"
 
 const uint16 kOverworld_OffsetBaseX[64] = {
   0,     0, 0x400, 0x600, 0x600, 0xa00, 0xa00, 0xe00,
@@ -734,13 +735,17 @@ void OverworldOverlay_HandleRain() {  // 82a4cd
   static const uint8 kOverworld_DrawBadWeather_Y[4] = { 0, 17, 0, 17 };
   if (BYTE(overworld_screen_index) != 0x70 && sram_progress_indicator >= 2 || (save_ow_event_info[0x70] & 0x20))
     return;
-  if (frame_counter == 3 || frame_counter == 88) {
-    CGADSUB_copy = 0x32;
-  } else if (frame_counter == 5 || frame_counter == 44 || frame_counter == 90) {
-    CGADSUB_copy = 0x72;
-  } else if (frame_counter == 36) {
-    sound_effect_1 = 54;
-    CGADSUB_copy = 0x32;
+  if (g_config.weather_effects == kWeatherEffects_Off)
+    return;
+  if (g_config.weather_effects == kWeatherEffects_Full) {
+    if (frame_counter == 3 || frame_counter == 88) {
+      CGADSUB_copy = 0x32;
+    } else if (frame_counter == 5 || frame_counter == 44 || frame_counter == 90) {
+      CGADSUB_copy = 0x72;
+    } else if (frame_counter == 36) {
+      sound_effect_1 = 54;
+      CGADSUB_copy = 0x32;
+    }
   }
   if (frame_counter & 3)
     return;
@@ -1073,7 +1078,7 @@ void Overworld_StartMosaicTransition() {  // 82ae5e
       DecodeAnimatedSpriteTile_variable(0x1e);
     if (BYTE(overworld_area_index) != 0 && main_module_index != 11) {
       TM_copy = 0x16;
-      TS_copy = 1;
+      TS_copy = (g_config.weather_effects == kWeatherEffects_Off && BYTE(overlay_index) == 0x9f) ? 0 : 1;
       CGWSEL_copy = 0x82;
       CGADSUB_copy = 0x20;
       submodule_index++;
@@ -1173,6 +1178,12 @@ load_overlay:
     CGADSUB_copy = 0x20;
   else
     TS_copy = 0, CGADSUB_copy = 0x20;
+  if (xv == 0x9f && g_config.weather_effects == kWeatherEffects_Off) {
+    TS_copy = 0;
+    CGADSUB_copy = 0x20;
+  } else if (xv == 0x9f && g_config.weather_effects == kWeatherEffects_Reduced) {
+    CGADSUB_copy = 0x20;
+  }
 
   LoadOverworldOverlay();
   if (BYTE(overlay_index) == 0x94)
