@@ -125,6 +125,10 @@ struct Ppu {
   PpuPixelPrioBufs bgBuffers[2];
   PpuPixelPrioBufs objBuffer;
   uint16_t vram[0x8000];
+  uint32_t halfAddRgb[256];
+  uint8_t halfAddIndex;
+  uint8_t activeSprites[128];
+  int activeSpriteCount;
 };
 
 Ppu* ppu_init();

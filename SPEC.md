@@ -8,6 +8,33 @@ This document defines the target behavior for the first PSP release. It covers s
 - Produce an `EBOOT.PBP` that runs on PSP hardware. Keep game data separate from the executable. Support first-run conversion on the PSP without a PC.
 - Support the PSP display, audio, physical controls, and local save and load. Single-player play must work with WLAN disabled.
 
+## PSP gameplay performance
+
+Target **60 gameplay updates and 60 presented frames per second** during normal play, including the opening storm. At 60 FPS the total frame budget is about 16.67 ms. The following observations are player reports pending measurement on a recorded device and build.
+
+| Scene | Reported FPS | Implied average frame interval |
+| --- | ---: | ---: |
+| Opening gameplay inside the house | ~30 | 33.3 ms |
+| First outdoor area in the rain | ~24 | 41.7 ms |
+
+### Reproduce and measure
+
+1. Use the same release build, save state, input sequence, and default graphics settings for each comparison. Enable audio and disable turbo and frame skipping. Record the commit, PSP model and clock settings, or PPSSPP version, backend, speed percentage, and emulated CPU clock. Report emulator and hardware results separately.
+2. Start a new single-player game. Once control begins, measure 30 seconds inside the house. Exit and measure 30 seconds outside in the rain, including walking, scrolling, and lightning. Record the doorway transition separately. Repeat three times per build. Compare with the same outdoor route after the storm where possible.
+3. Count completed simulation updates and presentations separately over elapsed wall time. Report both rates, median and 95th-percentile frame intervals, and the slowest one-second window for each scene and run. Do not combine indoor and outdoor results.
+4. Collect timing samples in memory and write summaries after each run. Verify results with detailed profiling disabled. The gameplay counter in `DrawPpuFrameWithPerf` counts completed presentations over one-second intervals. Record simulation and renderer timings separately for diagnosis.
+
+### Current rendering path
+
+The CPU renders SNES backgrounds, sprites, and color blending into a pixel buffer. SDL2 uses the PSP Graphics Engine to scale and present the completed texture. The PSP build requests a 333 MHz CPU clock, which can increase battery use. The renderer caches brightness-adjusted palette colors, repeated half-add blends, and active sprite indices. Recheck output against the reference replay when changing those paths.
+
+### Optimization priorities
+
+- **Check frame pacing first.** In `src/main.c`, time input, audio mutex wait, `ZeldaRunFrame`, texture lock, PPU drawing, texture upload/copy, and `SDL_RenderPresent`. Compare time spent working with time waiting for vertical blank. PSP already disables the manual frame delay. Check for missed refreshes before changing synchronization.
+- **Isolate the storm cost.** In `src/overworld.c`, `OverworldOverlay_HandleRain` changes background offsets and color math. In `snes/ppu.c`, `PpuDrawWholeLine` can draw a second set of backgrounds before blending. Compare the number of affected scanlines and the time spent drawing backgrounds, sprites, and blending in each scene. Check lightning frames separately. These are candidates for profiling, not confirmed causes.
+- **Optimize the measured bottleneck.** If rendering dominates, test skipping redundant layer work or simplifying common blend paths with equivalent output. If blocking dominates, investigate presentation timing and audio contention. Compare one change at a time against the same route.
+- **Preserve behavior.** Keep rain, lightning, sprites, input response, audio continuity, and game speed intact. Do not count disabled effects, emulator speed overrides, or skipped frames as a fix. Repeat the route in co-op once available and check both players for drift.
+
 ## PlayStation button prompts
 
 On PSP, show the physical PlayStation button glyph for each action throughout first-run setup, the launcher, lobby, file selection, HUD, inventory, dialogue, tutorials, and error screens. Replace SNES button references in both text and embedded artwork. Preserve ordinary letters and the underlying game controls.
@@ -90,6 +117,8 @@ Exercise launcher states on Linux with simulated peers. Verify real Ad Hoc behav
 
 | Scenario | Expected result |
 | --- | --- |
+| Opening house and rainy exterior | In each 30-second run, average at least 59 presented FPS and 59 gameplay updates per second, with 95th-percentile frame intervals at or below 18 ms. No full second falls below 55 presented frames. |
+| Storm rendering and sound | Compare matched frames with the reference build. Rain scrolls, lightning blends correctly, sprites remain visible, and audio runs without dropouts. |
 | No assets or ROM | The launcher shows the expected ROM path. Play and networking remain unavailable. |
 | First run with a valid ROM or insertion followed by Check Again | Conversion runs automatically and opens the menu without restarting. The generated file matches the Linux reference output. |
 | Subsequent launch without the ROM | Valid assets open the menu without conversion or a ROM prompt. |

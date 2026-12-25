@@ -137,7 +137,15 @@ int PpuGetCurrentRenderScale(Ppu *ppu, uint32_t render_flags) {
   return hq ? 4 : 1;
 }
 
+static uint32 PpuPaletteColor(const Ppu *ppu, uint16 color) {
+  return PpuPackColor(ppu->brightnessMult[color & 31],
+                      ppu->brightnessMult[(color >> 5) & 31],
+                      ppu->brightnessMult[(color >> 10) & 31]);
+}
+
 void PpuBeginDrawing(Ppu *ppu, uint8_t *pixels, size_t pitch, uint32_t render_flags) {
+  ppu->activeSpriteCount = -1;
+  ppu->halfAddIndex = 0;
   ppu->renderFlags = render_flags;
   ppu->renderPitch = (uint)pitch;
   ppu->renderBuffer = pixels;
@@ -153,13 +161,10 @@ void PpuBeginDrawing(Ppu *ppu, uint8_t *pixels, size_t pitch, uint32_t render_fl
     memset(&ppu->brightnessMult[32], ppu->brightnessMult[31], 31);
   }
 
-  if (PpuGetCurrentRenderScale(ppu, ppu->renderFlags) == 4) {
-    for (int i = 0; i < 256; i++) {
-      uint32 color = ppu->cgram[i];
-      ppu->colorMapRgb[i] = PpuPackColor(ppu->brightnessMult[color & 0x1f],
-                                         ppu->brightnessMult[(color >> 5) & 0x1f],
-                                         ppu->brightnessMult[(color >> 10) & 0x1f]);
-    }
+  // NMI can replace the whole palette between frames.
+  if (render_flags & kPpuRenderFlags_NewRenderer) {
+    for (int i = 0; i < 256; i++)
+      ppu->colorMapRgb[i] = PpuPaletteColor(ppu, ppu->cgram[i]);
   }
 }
 
@@ -347,7 +352,11 @@ static void PpuDrawBackground_4bpp(Ppu *ppu, uint y, bool sub, uint layer, PpuZb
       uint32 bits = READ_BITS(ta, tile & 0x3ff);
       if (bits) {
         z += ((tile & 0x1c00) >> kPaletteShift);
-        if (tile & 0x4000) {
+        // A solid row of color 1 on a single-layer screen needs no priority tests.
+        if (bits == 0xff && ppu->screenEnabled[sub] == (1 << layer)) {
+          for (int j = 0; j < 8; j++)
+            dstz[j] = z + 1;
+        } else if (tile & 0x4000) {
           DO_PIXEL(0); DO_PIXEL(1); DO_PIXEL(2); DO_PIXEL(3);
           DO_PIXEL(4); DO_PIXEL(5); DO_PIXEL(6); DO_PIXEL(7);
         } else {
@@ -850,6 +859,20 @@ static void PpuDrawBackgrounds(Ppu *ppu, int y, bool sub) {
   }
 }
 
+// A translucent overlay often uses one subscreen color for most of the frame.
+// Cache the exact half-add result for that color, including display brightness.
+static void PpuCacheHalfAdd(Ppu *ppu, uint8 index) {
+  ppu->halfAddIndex = index;
+  uint16 sub = ppu->cgram[index];
+  const uint8 *map = ppu->brightnessMultHalf;
+  for (int i = 0; i < 256; i++) {
+    uint16 main = ppu->cgram[i];
+    ppu->halfAddRgb[i] = PpuPackColor(map[(main & 31) + (sub & 31)],
+                                      map[((main >> 5) & 31) + ((sub >> 5) & 31)],
+                                      map[((main >> 10) & 31) + ((sub >> 10) & 31)]);
+  }
+}
+
 static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y) {
   if (ppu->forcedBlank) {
     uint8 *dst = &ppu->renderBuffer[(y - 1) * ppu->renderPitch];
@@ -904,23 +927,37 @@ static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y) {
     uint32 math_enabled_cur = (cw_clip_math & 0x100) ? math_enabled : 0;
     uint32 fixed_color = ppu->fixedColorR | ppu->fixedColorG << 5 | ppu->fixedColorB << 10;
     if (math_enabled_cur == 0 || fixed_color == 0 && !ppu->halfColor && !rendered_subscreen) {
-      // Math is disabled (or has no effect), so can avoid the per-pixel maths check
-      uint32 i = left;
-      do {
-        uint32 color = ppu->cgram[ppu->bgBuffers[0].data[i] & 0xff];
-        dst[0] = PpuPackColor(ppu->brightnessMult[color & clip_color_mask],
-                              ppu->brightnessMult[(color >> 5) & clip_color_mask],
-                              ppu->brightnessMult[(color >> 10) & clip_color_mask]);
-      } while (dst++, ++i < right);
+      if (!clip_color_mask) {
+        memset(dst, 0, (right - left) * sizeof(*dst));
+        dst += right - left;
+      } else {
+        for (uint32 i = left; i < right; i++)
+          *dst++ = ppu->colorMapRgb[ppu->bgBuffers[0].data[i] & 255];
+      }
     } else {
       uint8 *half_color_map = ppu->halfColor ? ppu->brightnessMultHalf : ppu->brightnessMult;
+      uint8 cached = 0;
+      if (rendered_subscreen && clip_color_mask && ppu->halfColor && !ppu->subtractColor) {
+        if (!ppu->halfAddIndex) {
+          uint8 sample = ppu->bgBuffers[1].data[left] & 255;
+          if (sample)
+            PpuCacheHalfAdd(ppu, sample);
+        }
+        cached = ppu->halfAddIndex;
+      }
       // Store this in locals
       math_enabled_cur |= ppu->addSubscreen << 8 | ppu->subtractColor << 9;
       // Need to check for each pixel whether to use math or not based on the main screen layer.
       uint32 i = left;
       do {
-        uint32 color = ppu->cgram[ppu->bgBuffers[0].data[i] & 0xff], color2;
-        uint8 main_layer = (ppu->bgBuffers[0].data[i] >> 8) & 0xf;
+        uint16 pixel = ppu->bgBuffers[0].data[i];
+        uint8 main_layer = (pixel >> 8) & 0xf;
+        if (cached && (ppu->bgBuffers[1].data[i] & 255) == cached) {
+          *dst = (math_enabled_cur & (1 << main_layer)) ?
+              ppu->halfAddRgb[pixel & 255] : ppu->colorMapRgb[pixel & 255];
+          continue;
+        }
+        uint32 color = ppu->cgram[pixel & 255], color2;
         uint32 r = color & clip_color_mask;
         uint32 g = (color >> 5) & clip_color_mask;
         uint32 b = (color >> 10) & clip_color_mask;
@@ -1258,7 +1295,14 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
   // TODO: iterate over oam normally to determine in-range sprites,
   //   then iterate those in-range sprites in reverse for tile-fetching
   // TODO: rectangular sprites, wierdness with sprites at -256
-  int index = 0, index_end = index;
+  // Preserve OAM order, but skip hidden sprites once per frame instead of once per line.
+  if (ppu->activeSpriteCount < 0) {
+    int count = 0;
+    for (int i = 0; i < 256; i += 2)
+      if ((ppu->oam[i] >> 8) != 0xf0)
+        ppu->activeSprites[count++] = i;
+    ppu->activeSpriteCount = count;
+  }
   int spritesLeft = 32 + 1, tilesLeft = 34 + 1;
   uint8 spriteSizes[2] = { kSpriteSizes[ppu->objSize][0], kSpriteSizes[ppu->objSize][1] };
   int extra_left_right = ppu->extraLeftRight;
@@ -1266,10 +1310,9 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
     spritesLeft = tilesLeft = 1024;
   int tilesLeftOrg = tilesLeft;
 
-  do {
+  for (int i = 0; i < ppu->activeSpriteCount; i++) {
+    int index = ppu->activeSprites[i];
     int yy = ppu->oam[index] >> 8;
-    if (yy == 0xf0)
-      continue;  // this works for zelda because sprites are always 8 or 16.
     // check if the sprite is on this line and get the sprite size
     int row = (line - yy) & 0xff;
     int highOam = ppu->oam[0x100 + (index >> 4)] >> (index & 15);
@@ -1322,7 +1365,7 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
         }
       }
     }
-  } while ((index = (index + 2) & 0xff) != index_end);
+  }
   return (tilesLeft != tilesLeftOrg);
 }
 
@@ -1364,6 +1407,7 @@ void ppu_write(Ppu* ppu, uint8_t adr, uint8_t val) {
       if (!ppu->oamSecondWrite) {
         ppu->oamBuffer = val;
       } else {
+        ppu->activeSpriteCount = -1;
         if (ppu->oamAdr < 0x110)
           ppu->oam[ppu->oamAdr++] = (val << 8) | ppu->oamBuffer;
       }
@@ -1490,7 +1534,11 @@ void ppu_write(Ppu* ppu, uint8_t adr, uint8_t val) {
       if(!ppu->cgramSecondWrite) {
         ppu->cgramBuffer = val;
       } else {
-        ppu->cgram[ppu->cgramPointer++] = (val << 8) | ppu->cgramBuffer;
+        uint8 index = ppu->cgramPointer++;
+        uint16 color = (val << 8) | ppu->cgramBuffer;
+        ppu->cgram[index] = color;
+        ppu->halfAddIndex = 0;
+        ppu->colorMapRgb[index] = PpuPaletteColor(ppu, color);
       }
       ppu->cgramSecondWrite = !ppu->cgramSecondWrite;
       break;

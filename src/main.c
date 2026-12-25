@@ -154,23 +154,27 @@ static void DrawPpuFrameWithPerf() {
   g_renderer_funcs.BeginDraw(g_snes_width * render_scale,
                              g_snes_height * render_scale,
                              &pixel_buffer, &pitch);
-  if (g_display_perf || g_config.display_perf_title) {
-    static float history[64], average;
-    static int history_pos;
-    uint64 before = SDL_GetPerformanceCounter();
-    ZeldaDrawPpuFrame(pixel_buffer, pitch, g_ppu_render_flags);
-    uint64 after = SDL_GetPerformanceCounter();
-    float v = (double)SDL_GetPerformanceFrequency() / (after - before);
-    average += v - history[history_pos];
-    history[history_pos] = v;
-    history_pos = (history_pos + 1) & 63;
-    g_curr_fps = average * (1.0f / 64);
-  } else {
-    ZeldaDrawPpuFrame(pixel_buffer, pitch, g_ppu_render_flags);
-  }
+  ZeldaDrawPpuFrame(pixel_buffer, pitch, g_ppu_render_flags);
   if (g_display_perf)
     RenderNumber(pixel_buffer + pitch * render_scale, pitch, g_curr_fps, render_scale == 4);
   g_renderer_funcs.EndDraw();
+
+  // Count complete presentations, including simulation, audio waits and vsync.
+  if (g_display_perf || g_config.display_perf_title) {
+    static uint32 start, frames;
+    uint32 now = SDL_GetTicks();
+    uint32 elapsed = now - start;
+    if (!start || elapsed > 2000) {
+      start = now;
+      frames = 0;
+    } else if (elapsed >= 1000) {
+      g_curr_fps = ((frames + 1) * 1000 + elapsed / 2) / elapsed;
+      frames = 0;
+      start = now;
+    } else {
+      frames++;
+    }
+  }
 }
 
 static SDL_mutex *g_audio_mutex;
