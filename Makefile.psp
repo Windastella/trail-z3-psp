@@ -76,7 +76,11 @@ all: $(EBOOT) INSTALL.txt zelda3.ini
 	  if [ -f "$$file" ]; then cp "$$file" $(INSTALL_DIR)/; \
 	  else $(RM) "$(INSTALL_DIR)/$$file"; fi; \
 	done
-	@echo "PSP package ready in output/. See output/INSTALL.txt."
+	# Start fresh so stale archive entries cannot include local game data.
+	@cd output && $(RM) Zelda3-PSP.tmp.zip && \
+	  zip -q Zelda3-PSP.tmp.zip INSTALL.txt PSP/GAME/Zelda3/EBOOT.PBP PSP/GAME/Zelda3/zelda3.ini && \
+	  mv Zelda3-PSP.tmp.zip Zelda3-PSP-v$(APP_VERSION).zip
+	@echo "Created output/Zelda3-PSP-v$(APP_VERSION).zip without game data."
 
 LAUNCHER_OBJ := $(OBJ_DIR)/src/launcher.o
 include version.mk
@@ -112,6 +116,7 @@ pkg: all
 	fi
 
 clean:
+	@$(RM) output/Zelda3-PSP-v$(APP_VERSION).zip output/Zelda3-PSP.tmp.zip
 	@$(RM) output/INSTALL.txt $(addprefix $(INSTALL_DIR)/,EBOOT.PBP zelda3.ini zelda3_assets.dat zelda3_assets.bps)
 	@rm -rf $(BUILD_DIR)
 

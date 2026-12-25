@@ -6,7 +6,7 @@ Linux and PSP are the supported build targets. The following commands use Ubuntu
 
 ```sh
 sudo apt update
-sudo apt install build-essential libsdl2-dev python3 python3-pil python3-yaml
+sudo apt install zip build-essential libsdl2-dev python3 python3-pil python3-yaml
 ```
 
 The Python packages are only needed to extract assets. On other distributions, install a C compiler, GNU Make, SDL2 development files (including `sdl2-config`), Python 3, Pillow, and PyYAML.
@@ -36,6 +36,7 @@ The PSP build cross-compiles the game with a [pspdev](https://github.com/pspdev/
 
 ## Prerequisites
 
+- The `zip` command for packaging (on Ubuntu, run `sudo apt install zip`).
 - A pspdev toolchain that includes PSPSDK and the SDL2 port. Prebuilt toolchains are published at <https://github.com/pspdev/pspdev/releases>.
 - Python 3 with Pillow and PyYAML on the host machine to extract `zelda3_assets.dat`. The launcher checks for `zelda3_assets.dat` next to the EBOOT and looks for a ROM at `ms0:/roms/zelda3.sfc` when it is missing. On-device conversion uses a compatible `zelda3_assets.bps` next to the EBOOT via `ApplyBps`; if no patch is present, extract `zelda3_assets.dat` on the host and copy it next to `EBOOT.PBP`.
 
@@ -71,7 +72,9 @@ The version in `package.json` appears on the launcher main menu and is written t
 
 ## PSP output and installation
 
-Every PSP build creates `output/INSTALL.txt` and `output/PSP/GAME/Zelda3/`. The game folder contains `EBOOT.PBP`, `zelda3.ini`, and any `zelda3_assets.dat` or `zelda3_assets.bps` present in the project root. The build leaves ROMs and emulator saves out of the package.
+Each build writes `output/Zelda3-PSP-v<version>.zip` with only `INSTALL.txt`, `PSP/GAME/Zelda3/EBOOT.PBP`, and `PSP/GAME/Zelda3/zelda3.ini`. Extract it before installation and supply your own game data.
+
+Every PSP build also creates `output/INSTALL.txt` and `output/PSP/GAME/Zelda3/`. The game folder contains `EBOOT.PBP`, `zelda3.ini`, and any `zelda3_assets.dat` or `zelda3_assets.bps` present in the project root. The build leaves ROMs and emulator saves out of the package.
 
 1. For a ready-to-play build, place your supported US ROM at `zelda3.sfc` in the project root and run `make zelda3_assets.dat` before building.
 2. Run `npm run build:psp` or `make -f Makefile.psp`.

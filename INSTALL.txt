@@ -1,5 +1,7 @@
 Zelda 3 PSP installation
 
+If installing from the ZIP, extract it first. The ZIP excludes game data.
+
 1. Connect the Memory Stick to your computer. If updating, back up
    PSP/GAME/Zelda3/saves/ and any customized zelda3.ini first.
 2. Copy the PSP folder beside this note to the root of the Memory Stick.
