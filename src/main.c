@@ -4,14 +4,9 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <SDL.h>
-#ifdef _WIN32
-#include "platform/win32/volume_control.h"
-#include <direct.h>
-#else
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
-#endif
 
 #include "snes/ppu.h"
 
@@ -69,9 +64,6 @@ static uint32 g_gamepad_modifiers;
 static uint16 g_gamepad_last_cmd[kGamepadBtn_Count];
 
 void NORETURN Die(const char *error) {
-#if defined(NDEBUG) && defined(_WIN32)
-  SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, kWindowTitle, error, NULL);
-#endif
   fprintf(stderr, "Error: %s\n", error);
   exit(1);
 }
@@ -84,11 +76,8 @@ void ChangeWindowScale(int scale_step) {
   int max_scale = kMaxWindowScale;
   SDL_Rect bounds;
   int bt = -1, bl, bb, br;
-  // note this takes into effect Windows display scaling, i.e., resolution is divided by scale factor
   if (SDL_GetDisplayUsableBounds(screen, &bounds) == 0) {
-    // this call may take a while before it is reported by Windows (or not at all in my testing)
     if (SDL_GetWindowBordersSize(g_window, &bt, &bl, &bb, &br) != 0) {
-      // guess based on Windows 10/11 defaults
       bl = br = bb = 1;
       bt = 31;
     }
@@ -379,11 +368,7 @@ int main(int argc, char** argv) {
   if (argc >= 1 && !g_run_without_emu)
     LoadRom(argv[0]);
 
-#if defined(_WIN32)
-  _mkdir("saves");
-#else
   mkdir("saves", 0755);
-#endif
 
   ZeldaReadSram();
 
@@ -626,16 +611,6 @@ static void HandleCommand_Locked(uint32 j, bool pressed) {
     case kKeys_Pause: g_paused = !g_paused; break;
     case kKeys_PauseDimmed:
       g_paused = !g_paused;
-      // SDL_RenderPresent may not be called more than once per frame.
-      // Seems to work on Windows still. Temporary measure until it's fixed.
-#ifdef _WIN32
-      if (g_paused) {
-        SDL_SetRenderDrawBlendMode(g_renderer, SDL_BLENDMODE_BLEND);
-        SDL_SetRenderDrawColor(g_renderer, 0, 0, 0, 159);
-        SDL_RenderFillRect(g_renderer, NULL);
-        SDL_RenderPresent(g_renderer);
-      }
-#endif
       break;
     case kKeys_ReplayTurbo: g_replay_turbo = !g_replay_turbo; break;
     case kKeys_WindowBigger: ChangeWindowScale(1); break;
@@ -695,15 +670,8 @@ static void HandleGamepadInput(int button, bool pressed) {
 }
 
 static void HandleVolumeAdjustment(int volume_adjustment) {
-#if SYSTEM_VOLUME_MIXER_AVAILABLE
-  int current_volume = GetApplicationVolume();
-  int new_volume = IntMin(IntMax(0, current_volume + volume_adjustment * 5), 100);
-  SetApplicationVolume(new_volume);
-  printf("[System Volume]=%i\n", new_volume);
-#else
   g_sdl_audio_mixer_volume = IntMin(IntMax(0, g_sdl_audio_mixer_volume + volume_adjustment * (SDL_MIX_MAXVOLUME >> 4)), SDL_MIX_MAXVOLUME);
   printf("[SDL mixer volume]=%i\n", g_sdl_audio_mixer_volume);
-#endif
 }
 
 // Approximates atan2(y, x) normalized to the [0,4) range

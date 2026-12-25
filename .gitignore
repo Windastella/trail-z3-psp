@@ -1,12 +1,4 @@
-/.vs/
-/packages/
 /.vscode/
-.DS_Store
-*.dSYM
-/*.vcxproj.user
-*.aps
-/obj/
-/bin/
 /assets/overworld/*.yaml
 /assets/dungeon/*.yaml
 /assets/img/
@@ -19,13 +11,11 @@
 /zelda3
 __pycache__
 /src/*.o
-/*.exe
 /*.out
 /snes/*.o
 /msu/
 /tmp/
 /zelda3_assets.dat
-/SDL2.dll
 /zelda3.*.ini
 /zelda3.wiki
 /sprites-gfx

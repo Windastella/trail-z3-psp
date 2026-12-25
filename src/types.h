@@ -27,17 +27,10 @@ typedef unsigned int uint;
 #define sign16(x) ((x) & 0x8000)
 #define load24(x) ((*(uint32*)&(x))&0xffffff)
 
-#ifdef _MSC_VER
-#define countof _countof
-#define NORETURN __declspec(noreturn)
-#define FORCEINLINE __forceinline
-#define NOINLINE __declspec(noinline)
-#else
 #define countof(a) (sizeof(a)/sizeof(*(a)))
 #define NORETURN
 #define FORCEINLINE inline
 #define NOINLINE
-#endif
 
 #ifdef _DEBUG
 #define kDebugFlag 1
@@ -51,11 +44,6 @@ static FORCEINLINE int IntMin(int a, int b) { return a < b ? a : b; }
 static FORCEINLINE int IntMax(int a, int b) { return a > b ? a : b; }
 static FORCEINLINE uint UintMin(uint a, uint b) { return a < b ? a : b; }
 static FORCEINLINE uint UintMax(uint a, uint b) { return a > b ? a : b; }
-
-// windows.h defines this too
-#ifdef HIBYTE
-#undef HIBYTE
-#endif
 
 #define BYTE(x) (*(uint8*)&(x))
 #define HIBYTE(x) (((uint8*)&(x))[1])

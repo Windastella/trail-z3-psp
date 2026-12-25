@@ -1,59 +1,29 @@
-## Installing libraries on Linux/MacOS
-1. Open a terminal
-2. Install pip if not already installed
-```sh
-python3 -m ensurepip
-```
-3. Clone the repo and `cd` into it
-```sh
-git clone https://github.com/snesrev/zelda3
-cd zelda3
-```
-4. Install requirements using pip
-```sh
-python3 -m pip install -r requirements.txt
-```
-5. Install SDL2
-* Ubuntu/Debian `sudo apt install libsdl2-dev`
-* Fedora Linux `sudo dnf install SDL2-devel`
-* Arch Linux `sudo pacman -S sdl2`
-* macOS: `brew install sdl2` (you can get homebrew [here](https://brew.sh/))
+# Building on Linux
 
-## Compiling on Linux/MacOS
-1. Place your US ROM file named `zelda3.sfc` in `zelda3`
-2. Compile
-```sh
-make
-```
-<details>
-<summary>
-Advanced make usage ...
-</summary>
+Linux is the only supported build target. The following commands use Ubuntu.
+
+## Dependencies
 
 ```sh
-make -j$(nproc) # run on all core
-make clean all  # clear gen+obj and rebuild
-CC=clang make   # specify compiler
+sudo apt update
+sudo apt install build-essential libsdl2-dev python3 python3-pil python3-yaml
 ```
-</details>
 
-## Nintendo Switch
+The Python packages are only needed to extract assets. On other distributions, install a C compiler, GNU Make, SDL2 development files (including `sdl2-config`), Python 3, Pillow, and PyYAML.
 
-You need [DevKitPro](https://devkitpro.org/wiki/Getting_Started) and [Atmosphere](https://github.com/Atmosphere-NX/Atmosphere) installed.
+## Build and run
+
+From the repository root, place your US ROM at `zelda3.sfc` or supply a previously extracted `zelda3_assets.dat`. Then run
 
 ```sh
-(dkp-)pacman -S git switch-dev switch-sdl2 switch-tools
-cd platform/switch
-make # Add -j$(nproc) to build using all cores ( Optional )
-# You can test the build directly onto the switch ( Optional )
-nxlink -s zelda3.nro
+make -j"$(nproc)"
+./zelda3
 ```
 
-## More Compilation Help
+The default build extracts assets only when `zelda3_assets.dat` is missing. Normal play uses the extracted file.
 
-Look at the wiki at https://github.com/snesrev/zelda3/wiki for more help.
+## Development
 
-The ROM needs to be named `zelda3.sfc` and has to be from the US region with this exact SHA256 hash
-`66871d66be19ad2c34c927d6b14cd8eb6fc3181965b6e517cb361f7316009cfb`
-
-In case you're planning to move the executable to a different location, please include the file `zelda3_assets.dat`.
+- `make -j"$(nproc)" zelda3` compiles the executable without a ROM or assets. CI uses this target.
+- `make clean_obj` removes the executable and object files while keeping assets.
+- `make clean` also deletes generated resources, including `zelda3_assets.dat`. Keep a backup if you cannot regenerate it.

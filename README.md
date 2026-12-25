@@ -2,7 +2,7 @@
 
 [Windastella/zelda3-psp](https://github.com/Windastella/zelda3-psp) is a fork of [snesrev/zelda3](https://github.com/snesrev/zelda3), the C reimplementation of *The Legend of Zelda: A Link to the Past*. This fork aims to bring the game to PlayStation Portable and add two-player local co-op over PSP Ad Hoc.
 
-**Current status** — The repository contains the upstream game and desktop build tools. The PSP build and Ad Hoc multiplayer are planned. There is no playable PSP package yet.
+**Current status** — Linux is the only supported build target. The PSP build and Ad Hoc multiplayer are planned. There is no playable PSP package yet.
 
 ## What this fork adds to the roadmap
 
@@ -22,27 +22,16 @@ The playable single-player game, desktop builds, snapshots, replay tools, and op
 
 The upstream team adapted the PPU and DSP from [LakeSnes](https://github.com/elzo-d/LakeSnes) and drew on spannerism's Japanese Zelda 3 disassembly and other contributors' documentation of functions and variables.
 
-## Running the desktop version
+## Running on Linux
 
 Use your own US ROM to extract the game resources into `zelda3_assets.dat`. After extraction, normal play no longer requires the ROM.
 
-See [BUILDING.md](BUILDING.md) for Linux, macOS, and Nintendo Switch instructions.
-
-<details>
-<summary>Windows 64-bit setup</summary>
-
-1. Install [Python](https://www.python.org/ftp/python/3.11.4/python-3.11.4-amd64.exe) with **Add to PATH** enabled.
-2. Clone or download and extract this repository. Place your US ROM in the project root as `zelda3.sfc`.
-3. Extract [TCC](https://github.com/FitzRoyX/tinycc/releases/download/tcc_20230519/tcc_20230519.zip) and [SDL2](https://github.com/libsdl-org/SDL/releases/download/release-2.28.2/SDL2-devel-2.28.2-VC.zip) into `third_party` so the folders are `third_party/tcc` and `third_party/SDL2-2.28.2`.
-4. Run `get_python_libs.bat`, then `extract_assets.bat` to generate `zelda3_assets.dat`.
-5. Run `run_with_tcc.bat` to build and launch `zelda3.exe`. Edit `zelda3.ini` to change settings.
-
-</details>
+See [BUILDING.md](BUILDING.md) for dependencies and build commands.
 
 <details>
 <summary>Desktop controls and replay tools</summary>
 
-Run `./zelda3` on Linux or macOS. An optional ROM path enables frame-by-frame verification against the original game code. Snapshots include input history so you can replay a session in turbo mode.
+Run `./zelda3` on Linux. An optional ROM path enables frame-by-frame verification against the original game code. Snapshots include input history so you can replay a session in turbo mode.
 
 | Button | Key         |
 | ------ | ----------- |
@@ -69,8 +58,8 @@ Additionally, the following commands are available:
 | W   | Fill health/magic     |
 | Shift+W   | Fill rupees/bombs/arrows     |
 | Ctrl+E | Reset            |
-| P   | Pause (with dim)                |
-| Shift+P   | Pause (without dim)                |
+| P   | Pause                |
+| Shift+P   | Pause                |
 | Ctrl+Up   | Increase window size                |
 | Ctrl+Down   | Decrease window size                |
 | T   | Toggle replay turbo mode  |
