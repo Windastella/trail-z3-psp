@@ -24,9 +24,7 @@
 #include "util.h"
 #include "audio.h"
 #include "launcher.h"
-#ifdef PSP
 #include "platform/psp/psp_platform.h"
-#endif
 
 static bool g_run_without_emu = 0;
 
@@ -328,6 +326,7 @@ int main(int argc, char** argv) {
     SwitchDirectory();
   }
 #endif
+  PspPlatform_Log("Reading configuration");
   ParseConfigFile(config_file);
 #ifdef PSP
   // The PSP has a fixed 480x272 display and no desktop OpenGL. The enhanced
@@ -370,12 +369,14 @@ int main(int argc, char** argv) {
   if (g_config.audio_samples <= 0 || ((g_config.audio_samples & (g_config.audio_samples - 1)) != 0))
     g_config.audio_samples = kDefaultSamples;
 
+  PspPlatform_Log("Initializing SDL");
   // set up SDL
 #ifdef PSP
   if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_JOYSTICK) != 0) {
 #else
   if(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) {
 #endif
+    PspPlatform_Log("Failed to init SDL: %s", SDL_GetError());
     printf("Failed to init SDL: %s\n", SDL_GetError());
     return 1;
   }
@@ -402,14 +403,17 @@ int main(int argc, char** argv) {
 
   SDL_Window* window = SDL_CreateWindow(kWindowTitle, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, window_width, window_height, g_win_flags);
   if(window == NULL) {
+    PspPlatform_Log("Failed to create window: %s", SDL_GetError());
     printf("Failed to create window: %s\n", SDL_GetError());
     return 1;
   }
   g_window = window;
   SDL_SetWindowHitTest(window, HitTestCallback, NULL);
 
-  if (!g_renderer_funcs.Initialize(window))
+  if (!g_renderer_funcs.Initialize(window)) {
+    PspPlatform_Log("Renderer initialization failed: %s", SDL_GetError());
     return 1;
+  }
 
 #ifdef PSP
   if (SDL_NumJoysticks() > 0) {
@@ -432,7 +436,11 @@ int main(int argc, char** argv) {
   launcher_config.height = g_snes_height;
   launcher_config.options.show_fps = g_config.display_perf;
   launcher_config.options.show_fps_title = g_config.display_perf_title;
+  PspPlatform_Log("Opening launcher");
   LauncherOutcome launched = Launcher_Run(&launcher_config);
+  PspPlatform_Log("Launcher: %s", !launched.start_game ? "Quit" :
+                  launched.role == kSessionRole_Host ? "Host" :
+                  launched.role == kSessionRole_Guest ? "Guest" : "Single Player");
   g_display_perf = launched.options.show_fps;
   g_config.display_perf = launched.options.show_fps;
   g_config.display_perf_title = launched.options.show_fps_title;
@@ -453,15 +461,20 @@ int main(int argc, char** argv) {
             launched.peer_name[0] ? launched.peer_name : "peer");
   }
 
+  PspPlatform_Log("Loading assets");
   LoadAssets();
+  PspPlatform_Log("Loading player graphics");
   LoadLinkGraphics();
+  PspPlatform_Log("Initializing game engine");
   ZeldaInitialize();
   g_zenv.ppu->extraLeftRight = UintMin(g_config.extended_aspect_ratio, kPpuExtraLeftRight);
+  PspPlatform_Log("Setting up music and language");
   ZeldaEnableMsu(g_config.enable_msu);
   ZeldaSetLanguage(g_config.language);
 
   SDL_AudioDeviceID device = 0;
   SDL_AudioSpec want = { 0 }, have;
+  PspPlatform_Log("Creating audio mutex");
   g_audio_mutex = SDL_CreateMutex();
   if (!g_audio_mutex) Die("No mutex");
 
@@ -471,11 +484,14 @@ int main(int argc, char** argv) {
     want.channels = g_config.audio_channels;
     want.samples = g_config.audio_samples;
     want.callback = &AudioCallback;
+    PspPlatform_Log("Opening audio device");
     device = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
     if (device == 0) {
+      PspPlatform_Log("Failed to open audio device: %s", SDL_GetError());
       printf("Failed to open audio device: %s\n", SDL_GetError());
       return 1;
     }
+    PspPlatform_Log("Audio ready: %d Hz, %u channels, %u samples", have.freq, have.channels, have.samples);
     g_audio_channels = have.channels;
     g_frames_per_block = (534 * have.freq) / 32000;
     g_audiobuffer = malloc(g_frames_per_block * have.channels * sizeof(int16));
@@ -484,12 +500,14 @@ int main(int argc, char** argv) {
   if (argc >= 1 && !g_run_without_emu)
     LoadRom(argv[0]);
 
+  PspPlatform_Log("Preparing saves");
   struct stat save_dir;
   if (stat("saves", &save_dir) != 0)
     mkdir("saves", 0755);
 
   if (launched.role != kSessionRole_Guest)
     ZeldaReadSram();
+  PspPlatform_Log("Starting session");
   if (!Coop_Start(launched.role)) {
     Coop_Stop();
     Die("Co-op startup failed. Check both devices and reconnect.");
@@ -505,6 +523,7 @@ int main(int argc, char** argv) {
   if (g_config.autosave)
     HandleCommand(kKeys_Load + 0, true);
 
+  PspPlatform_Log("Entering game loop");
   while(running) {
     while(SDL_PollEvent(&event)) {
       switch(event.type) {
@@ -584,6 +603,8 @@ int main(int argc, char** argv) {
       }
       inputs = synced;
     }
+    if (frameCtr == 0)
+      PspPlatform_Log("Running first game frame");
     SDL_LockMutex(g_audio_mutex);
     bool is_replay = ZeldaRunFrame(inputs);
     SDL_UnlockMutex(g_audio_mutex);
@@ -594,7 +615,11 @@ int main(int argc, char** argv) {
       continue;
     }
 
+    if (frameCtr == 1)
+      PspPlatform_Log("Rendering first game frame");
     DrawPpuFrameWithPerf();
+    if (frameCtr == 1 || frameCtr == 60 || frameCtr == 600 || frameCtr % 3600 == 0)
+      PspPlatform_Log("Rendered frame %u, module %u", (unsigned)frameCtr, main_module_index);
 
     if (g_config.display_perf_title) {
       char title[60];
@@ -641,7 +666,7 @@ int main(int argc, char** argv) {
 
   SDL_DestroyWindow(window);
   SDL_Quit();
-  //SaveConfigFile();
+  PspPlatform_Log("Game shutdown complete");
   return 0;
 }
 

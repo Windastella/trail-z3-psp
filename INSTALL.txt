@@ -24,3 +24,9 @@ Alternatively, with a compatible zelda3_assets.bps beside EBOOT.PBP,
 place your ROM at ms0:/roms/zelda3.sfc and retry in the launcher.
 
 The build does not copy the ROM. Keep extracted game data for personal use.
+
+Troubleshooting
+
+After a crash, copy PSP/GAME/Zelda3/last-run.log before launching again.
+Each launch replaces the previous log. The last entry shows the latest
+checkpoint reached, even if the game closed without an error message.

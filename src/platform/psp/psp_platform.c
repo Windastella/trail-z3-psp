@@ -9,6 +9,7 @@
 #include <pspmoduleinfo.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdarg.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -69,13 +70,40 @@ static void PspPlatform_SetWorkingDirectory(const char *boot_path) {
     sceIoChdir(candidate);
 }
 
+static SceInt64 log_start;
+static bool log_enabled;
+
+void PspPlatform_Log(const char *format, ...) {
+  if (!log_enabled)
+    return;
+  // Close each checkpoint so a later crash cannot strand it in a stdio buffer.
+  FILE *file = fopen("last-run.log", "a");
+  if (!file)
+    return;
+  unsigned ms = (unsigned)((sceKernelGetSystemTimeWide() - log_start) / 1000);
+  fprintf(file, "[%u ms] ", ms);
+  va_list args;
+  va_start(args, format);
+  vfprintf(file, format, args);
+  va_end(args);
+  fputc('\n', file);
+  fclose(file);
+}
+
 void PspPlatform_Init(const char *boot_path) {
   PspPlatform_SetWorkingDirectory(boot_path);
+  log_start = sceKernelGetSystemTimeWide();
+  FILE *file = fopen("last-run.log", "w");
+  if (file) {
+    fprintf(file, "Zelda 3 PSP v%s\n", APP_VERSION);
+    log_enabled = fclose(file) == 0;
+  }
   // Use the PSP performance clock for software PPU rendering.
   scePowerSetClockFrequency(333, 333, 166);
 }
 
 void PspPlatform_ShowError(const char *error) {
+  PspPlatform_Log("Fatal: %s", error);
   pspDebugScreenInit();
   pspDebugScreenSetXY(0, 0);
   pspDebugScreenPrintf("Zelda3 PSP\n\nError: %s\n\nPress HOME to return to the XMB.\n", error);

@@ -85,6 +85,9 @@ all: $(EBOOT) INSTALL.txt zelda3.ini
 LAUNCHER_OBJ := $(OBJ_DIR)/src/launcher.o
 include version.mk
 
+$(OBJ_DIR)/src/platform/psp/psp_platform.o: package.json
+$(OBJ_DIR)/src/platform/psp/psp_platform.o: private CFLAGS += -DAPP_VERSION='"$(APP_VERSION)"'
+
 $(ELF): $(OBJS) | $(BUILD_DIR)
 	$(CC) $(OBJS) $(LDFLAGS) $(LIBS) -o $@
 	$(FIXUP_IMPORTS) $@
