@@ -23,6 +23,7 @@
 #include "asset_file.h"
 #include "load_gfx.h"
 #include "util.h"
+#include "digit_font.h"
 #include "audio.h"
 #include "launcher.h"
 #include "platform/psp/psp_platform.h"
@@ -147,6 +148,12 @@ static SDL_HitTestResult HitTestCallback(SDL_Window *win, const SDL_Point *pt, v
 }
 
 static void DrawPpuFrameWithPerf() {
+#ifdef PSP
+  // Native PSP rendering: tile/sprite data goes straight to the GE backbuffer.
+  // Complex scanline spans are composited in bounded software strips.
+  PspRenderer_RenderFrame(g_snes_width, g_snes_height, g_ppu_render_flags,
+                          coop_role != 0, g_display_perf ? g_curr_fps : -1);
+#else
   int render_scale = PpuGetCurrentRenderScale(g_zenv.ppu, g_ppu_render_flags);
   uint8 *pixel_buffer = 0;
   int pitch = 0;
@@ -160,6 +167,7 @@ static void DrawPpuFrameWithPerf() {
   if (g_display_perf)
     RenderNumber(pixel_buffer + pitch * render_scale, pitch, g_curr_fps, render_scale == 4);
   g_renderer_funcs.EndDraw();
+#endif
 
   // Count complete presentations, including simulation, audio waits and vsync.
   if (g_display_perf || g_config.display_perf_title) {
@@ -729,19 +737,7 @@ int main(int argc, char** argv) {
 }
 
 static void RenderDigit(uint8 *dst, size_t pitch, int digit, uint32 color, bool big) {
-  static const uint8 kFont[] = {
-    0x1c, 0x36, 0x63, 0x63, 0x63, 0x63, 0x63, 0x63, 0x36, 0x1c,
-    0x18, 0x1c, 0x1e, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x7e,
-    0x3e, 0x63, 0x60, 0x30, 0x18, 0x0c, 0x06, 0x03, 0x63, 0x7f,
-    0x3e, 0x63, 0x60, 0x60, 0x3c, 0x60, 0x60, 0x60, 0x63, 0x3e,
-    0x30, 0x38, 0x3c, 0x36, 0x33, 0x7f, 0x30, 0x30, 0x30, 0x78,
-    0x7f, 0x03, 0x03, 0x03, 0x3f, 0x60, 0x60, 0x60, 0x63, 0x3e,
-    0x1c, 0x06, 0x03, 0x03, 0x3f, 0x63, 0x63, 0x63, 0x63, 0x3e,
-    0x7f, 0x63, 0x60, 0x60, 0x30, 0x18, 0x0c, 0x0c, 0x0c, 0x0c,
-    0x3e, 0x63, 0x63, 0x63, 0x3e, 0x63, 0x63, 0x63, 0x63, 0x3e,
-    0x3e, 0x63, 0x63, 0x63, 0x7e, 0x60, 0x60, 0x60, 0x30, 0x1e,
-  };
-  const uint8 *p = kFont + digit * 10;
+  const uint8 *p = kDigitFont + digit * 10;
   ScreenPixel c = PackRGBColor(color);
   if (!big) {
     for (int y = 0; y < 10; y++, dst += pitch) {

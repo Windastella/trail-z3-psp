@@ -55,7 +55,7 @@ Use chapter 10 frame 10800 (Mode 7 map), chapter 6 frame 73920 (sprite-heavy roo
 
 ### Current rendering path
 
-The CPU renders SNES backgrounds, sprites, and color blending into a pixel buffer. SDL2 uses the PSP Graphics Engine to scale and present the completed texture. The PSP build requests a 333 MHz CPU clock, which can increase battery use. The renderer caches brightness-adjusted palette colors, repeated half-add blends, and active sprite indices. Recheck output against the reference replay when changing those paths.
+The PSP gameplay renderer draws Mode 1 tile layers and sprite slivers directly with the Graphics Engine from live PPU VRAM, CGRAM, OAM, and scanline state. Persistent T8 background and sprite atlases are validated against source tiles, and per-layer CLUTs bake brightness and fixed-color math into palette uploads. Mode 7, mosaic, windows, color-window clipping, and color-math spans with a rendered subscreen are composited by the shared reference line renderer into a bounded 512x256 software strip texture and drawn as contiguous quads. The CPU still traverses scanlines once for IRQ, HDMA, and palette/tile preparation, and the PSP build requests a 333 MHz CPU clock, which can increase battery use. Recheck output against the reference replay when changing those paths.
 
 ### Optimization priorities
 

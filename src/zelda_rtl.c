@@ -175,7 +175,13 @@ static void ConfigurePpuSideSpace() {
   PpuSetExtraSideSpace(g_zenv.ppu, extra_left, extra_right, extra_bottom);
 }
 
-void ZeldaDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
+static void ZeldaLegacyPpuLine(void *ctx, Ppu *ppu, int line) {
+  (void)ctx;
+  ppu_runLine(ppu, line);
+}
+
+void ZeldaDrawPpuFrameWithCallback(uint8 *pixel_buffer, size_t pitch, uint32 render_flags,
+                                   ZeldaPpuLineCallback callback, void *ctx) {
   SimpleHdma hdma_chans[2];
 
   PpuBeginDrawing(g_zenv.ppu, pixel_buffer, pitch, render_flags);
@@ -213,10 +219,15 @@ void ZeldaDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
         zelda_snes_dummy_write(NMITIMEN, 0x81);
       }
     }
-    ppu_runLine(g_zenv.ppu, i);
+    callback(ctx, g_zenv.ppu, i);
     SimpleHdma_DoLine(&hdma_chans[0]);
     SimpleHdma_DoLine(&hdma_chans[1]);
   }
+}
+
+void ZeldaDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
+  ZeldaDrawPpuFrameWithCallback(pixel_buffer, pitch, render_flags,
+                                ZeldaLegacyPpuLine, NULL);
 }
 
 void HdmaSetup(uint32 addr6, uint32 addr7, uint8 transfer_unit, uint8 reg6, uint8 reg7, uint8 indirect_bank) {

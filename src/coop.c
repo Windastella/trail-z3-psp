@@ -307,17 +307,27 @@ void Coop_LocalHud(uint16 *dst) {
   }
 }
 
-void Coop_DrawMarkers(uint8 *pixels, int pitch, int width, int height) {
+int Coop_GetMarkers(CoopMarker out[2], int width, int height) {
   if (!g_zenv.ppu->player2Count)
-    return;
+    return 0;
   for (int i = 0; i < 2; i++) {
     int x = (i ? guest_x : (int16)(link_x_coord - BG2HOFS_copy2)) + width / 2 - 120;
     int y = (i ? guest_y : (int16)(link_y_coord - BG2VOFS_copy2)) - 10;
-    x = IntMin(width - 5, IntMax(4, x));
-    y = IntMin(height - 5, IntMax(0, y));
+    out[i].x = IntMin(width - 5, IntMax(4, x));
+    out[i].y = IntMin(height - 5, IntMax(0, y));
+    out[i].color = i ? 0xff66cc66 : 0xffffddff;
+  }
+  return 2;
+}
+
+void Coop_DrawMarkers(uint8 *pixels, int pitch, int width, int height) {
+  CoopMarker markers[2];
+  int count = Coop_GetMarkers(markers, width, height);
+  for (int i = 0; i < count; i++) {
+    int x = markers[i].x, y = markers[i].y;
+    ScreenPixel color = PackRGBColor(markers[i].color);
     for (int j = 0; j < 4; j++) {
       ScreenPixel *row = (ScreenPixel *)(pixels + pitch * (y + j));
-      ScreenPixel color = PackRGBColor(i ? 0xff66cc66 : 0xffffddff);
       for (int dx = j - 3; dx <= 3 - j; dx++)
         row[x + dx] = color;
     }

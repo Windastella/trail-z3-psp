@@ -49,7 +49,7 @@ static int ppu_getPixelForBgLayer(Ppu *ppu, int x, int y, int layer, bool priori
 static void ppu_calculateMode7Starts(Ppu* ppu, int y);
 static int ppu_getPixelForMode7(Ppu* ppu, int x, int layer, bool priority);
 static bool ppu_getWindowState(Ppu* ppu, int layer, int x);
-static bool ppu_evaluateSprites(Ppu* ppu, int line);
+static bool ppu_evaluateSprites(Ppu* ppu, int line, PpuSpriteSliver *slivers, int *sliver_count, bool fill_obj_buffer);
 static void PpuDrawWholeLine(Ppu *ppu, uint y);
 
 #define IS_SCREEN_ENABLED(ppu, sub, layer) (ppu->screenEnabled[sub] & (1 << layer))
@@ -283,40 +283,55 @@ static inline void ClearBackdropSpan(Ppu *ppu, PpuPixelPrioBufs *buf) {
 }
 
 
+void ppu_prepareLine(Ppu *ppu, int line, PpuSpriteSliver *slivers, int *sliver_count, bool fill_obj_buffer) {
+  if (sliver_count)
+    *sliver_count = 0;
+  if (line == 0)
+    return;
+  if (ppu->mosaicSize != ppu->lastMosaicModulo) {
+    int mod = ppu->mosaicSize;
+    ppu->lastMosaicModulo = mod;
+    for (int i = 0, j = 0; i < countof(ppu->mosaicModulo); i++) {
+      ppu->mosaicModulo[i] = i - j;
+      j = (j + 1 == mod ? 0 : j + 1);
+    }
+  }
+  // evaluate sprites
+  if (fill_obj_buffer)
+    ClearBackdropSpan(ppu, &ppu->objBuffer);
+  ppu->lineHasSprites = !ppu->forcedBlank &&
+      ppu_evaluateSprites(ppu, line - 1, slivers, sliver_count, fill_obj_buffer);
+}
+
+void ppu_renderLineSoftware(Ppu *ppu, int line) {
+  if (line == 0)
+    return;
+  if (ppu->renderFlags & kPpuRenderFlags_NewRenderer) {
+    PpuDrawWholeLine(ppu, line);
+  } else {
+    if (ppu->mode == 7)
+      ppu_calculateMode7Starts(ppu, line);
+    for (int x = 0; x < 256; x++)
+      ppu_handlePixel(ppu, x, line);
+
+    uint8 *dst = ppu->renderBuffer + ((line - 1) * ppu->renderPitch);
+    if (ppu->extraLeftRight != 0) {
+      memset(dst, 0, sizeof(ScreenPixel) * ppu->extraLeftRight);
+      memset(dst + sizeof(ScreenPixel) * (256 + ppu->extraLeftRight), 0, sizeof(ScreenPixel) * ppu->extraLeftRight);
+    }
+  }
+}
+
 void ppu_runLine(Ppu *ppu, int line) {
   if(line != 0) {
-    if (ppu->mosaicSize != ppu->lastMosaicModulo) {
-      int mod = ppu->mosaicSize;
-      ppu->lastMosaicModulo = mod;
-      for (int i = 0, j = 0; i < countof(ppu->mosaicModulo); i++) {
-        ppu->mosaicModulo[i] = i - j;
-        j = (j + 1 == mod ? 0 : j + 1);
-      }
-    }
-    // evaluate sprites
-    ClearBackdropSpan(ppu, &ppu->objBuffer);
-    ppu->lineHasSprites = !ppu->forcedBlank && ppu_evaluateSprites(ppu, line - 1);
+    ppu_prepareLine(ppu, line, NULL, NULL, true);
 
     // outside of visible range?
     if (line >= 225 + ppu->extraBottomCur) {
       memset(&ppu->renderBuffer[(line - 1) * ppu->renderPitch], 0, sizeof(ScreenPixel) * (256 + ppu->extraLeftRight * 2));
       return;
     }
-
-    if (ppu->renderFlags & kPpuRenderFlags_NewRenderer) {
-      PpuDrawWholeLine(ppu, line);
-    } else {
-      if (ppu->mode == 7)
-        ppu_calculateMode7Starts(ppu, line);
-      for (int x = 0; x < 256; x++)
-        ppu_handlePixel(ppu, x, line);
-
-      uint8 *dst = ppu->renderBuffer + ((line - 1) * ppu->renderPitch);
-      if (ppu->extraLeftRight != 0) {
-        memset(dst, 0, sizeof(ScreenPixel) * ppu->extraLeftRight);
-        memset(dst + sizeof(ScreenPixel) * (256 + ppu->extraLeftRight), 0, sizeof(ScreenPixel) * ppu->extraLeftRight);
-      }
-    }
+    ppu_renderLineSoftware(ppu, line);
   }
 }
 
@@ -1563,7 +1578,7 @@ static bool ppu_getWindowState(Ppu* ppu, int layer, int x) {
   return test1 || test2;
 }
 
-static bool ppu_evaluateSprites(Ppu* ppu, int line) {
+static bool ppu_evaluateSprites(Ppu* ppu, int line, PpuSpriteSliver *slivers, int *sliver_count, bool fill_obj_buffer) {
   // TODO: iterate over oam normally to determine in-range sprites,
   //   then iterate those in-range sprites in reverse for tile-fetching
   // TODO: rectangular sprites, wierdness with sprites at -256
@@ -1622,8 +1637,22 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
         // figure out which tile this uses, looping within 16x16 pages, and get it's data
         int usedCol = oam1 & 0x4000 ? spriteSize - 1 - col : col;
         int usedTile = ((((oam1 & 0xff) >> 4) + (row >> 3)) << 4) | (((oam1 & 0xf) + (usedCol >> 3)) & 0xf);
+        bool player2_tile = i < 0 && !(oam1 & 0x100) && (usedTile & 15) < 11 && usedTile < 0x1b;
+        if (slivers && sliver_count && *sliver_count < 34) {
+          PpuSpriteSliver *sl = &slivers[(*sliver_count)++];
+          sl->x = (int16_t)(col + x);
+          sl->slot = player2_tile ? (uint16_t)(0x8000 | usedTile)
+                                  : (uint16_t)((oam1 & 0x100 ? 256 : 0) | usedTile);
+          sl->row = (uint8_t)(row & 7);
+          sl->palette = (uint8_t)((oam1 & 0xe00) >> 9);
+          sl->prio = (uint8_t)((oam1 & 0x3000) >> 12);
+          sl->flags = (uint8_t)((oam1 & 0x4000 ? kPpuSpriteSliver_HFlip : 0) |
+                                (player2_tile ? kPpuSpriteSliver_Player2 : 0));
+        }
+        if (!fill_obj_buffer)
+          continue;
         uint16 *addr = &ppu->vram[(objAdr + usedTile * 16 + (row & 0x7)) & 0x7fff];
-        if (i < 0 && !(oam1 & 0x100) && (usedTile & 15) < 11 && usedTile < 0x1b)
+        if (player2_tile)
           addr = &ppu->player2Tiles[usedTile * 16 + (row & 7)];
         uint32 plane = addr[0] | addr[8] << 16;
         uint32 packed;

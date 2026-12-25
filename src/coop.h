@@ -23,6 +23,13 @@ void Coop_EndPlayers(void);
 bool Coop_EnterGuest(void);
 void Coop_LeaveGuest(void);
 void Coop_LocalHud(uint16 *dst);
+typedef struct CoopMarker {
+  int x, y;
+  uint32 color;
+} CoopMarker;
+
+// Returns the on-screen co-op marker positions/colors for the current frame.
+int Coop_GetMarkers(CoopMarker out[2], int width, int height);
 void Coop_DrawMarkers(uint8 *pixels, int pitch, int width, int height);
 
 #ifdef PSP

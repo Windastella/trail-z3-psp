@@ -39,6 +39,25 @@ typedef struct PpuPixelPrioBufs {
   PpuZbufType data[kPpuXPixels];
 } PpuPixelPrioBufs;
 
+// One 8-pixel sprite sliver selected for a scanline. The native PSP renderer
+// consumes these records instead of rasterizing the software sprite buffer.
+// slot: 0..255 = OBJ char table 0, 256..511 = OBJ char table 1,
+//       0x8000 | tile = coop player-2 private tile storage.
+// flags: bit 0 = horizontal flip, bit 1 = player-2 tile storage.
+typedef struct PpuSpriteSliver {
+  int16_t x;
+  uint16_t slot;
+  uint8_t row;
+  uint8_t palette;
+  uint8_t prio;
+  uint8_t flags;
+} PpuSpriteSliver;
+
+enum {
+  kPpuSpriteSliver_HFlip = 1,
+  kPpuSpriteSliver_Player2 = 2,
+};
+
 enum {
   kPpuRenderFlags_NewRenderer = 1,
   // Render mode7 upsampled by 4x4
@@ -159,6 +178,13 @@ void ppu_free(Ppu* ppu);
 void ppu_reset(Ppu* ppu);
 void ppu_handleVblank(Ppu* ppu);
 void ppu_runLine(Ppu* ppu, int line);
+// Prepare scanline |line - 1| (mosaic state and sprite evaluation) without
+// rasterizing it. |slivers| receives up to 34 selected sprite slivers.
+// When |fill_obj_buffer| is false only slivers are produced and the software
+// object-pixel buffer is left untouched.
+void ppu_prepareLine(Ppu* ppu, int line, PpuSpriteSliver *slivers, int *sliver_count, bool fill_obj_buffer);
+// Rasterize scanline |line - 1| with the reference software compositor.
+void ppu_renderLineSoftware(Ppu* ppu, int line);
 uint8_t ppu_read(Ppu* ppu, uint8_t adr);
 void ppu_write(Ppu* ppu, uint8_t adr, uint8_t val);
 void ppu_saveload(Ppu *ppu, SaveLoadFunc *func, void *ctx);

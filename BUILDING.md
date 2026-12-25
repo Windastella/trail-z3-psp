@@ -33,7 +33,7 @@ When started, the launcher checks for `zelda3_assets.dat` first. If it is missin
 
 # Building for PSP
 
-The PSP build cross-compiles the game with a [pspdev](https://github.com/pspdev/pspdev) toolchain and packages it as `EBOOT.PBP`. The PSP build uses SDL2 (bundled with pspdev) and the SDL2 PSP GE renderer; desktop OpenGL output and the enhanced 4x4 mode7 renderer are disabled on PSP.
+The PSP build cross-compiles the game with a [pspdev](https://github.com/pspdev/pspdev) toolchain and packages it as `EBOOT.PBP`. The launcher uses SDL2 (bundled with pspdev), while gameplay draws tile layers and sprites directly with the PSP Graphics Engine (with software strips only for spans the GE cannot sample equivalently). Desktop OpenGL output and the enhanced 4x4 mode7 renderer are disabled on PSP.
 
 ## Prerequisites
 
@@ -104,7 +104,7 @@ The gamepad bindings can be changed with the `[GamepadMap]` section of `zelda3.i
 
 - The launcher opens before gameplay with **Single Player**, **Host Game**, **Join Game**, **Options**, and **Quit**. Single-player play works without WLAN; Host Game and Join Game use PSP Ad Hoc and require WLAN enabled. See [Playing together](README.md#playing-together) for the co-op controls and save rules.
 - **Options** toggles the in-game FPS counter and, on desktop builds, the window-title FPS counter. The same defaults can be set with `DisplayPerf` and `DisplayPerfInTitle` in `zelda3.ini`.
-- `EnhancedMode7 = 1` in `zelda3.ini` is ignored on PSP because the 4x4 mode7 texture exceeds the PSP renderer's 512x512 texture limit.
+- `EnhancedMode7 = 1` in `zelda3.ini` is ignored on PSP; the PSP renderer uses the standard 1x viewport and exact software spans for Mode 7 scanlines.
 - PSP centers a 424×240 viewport on the 480×272 panel at 1:1 integer scale. The launcher and gameplay use the same viewport. PSP overrides `ExtendedAspectRatio`, `IgnoreAspectRatio`, and `extend_y`.
 - `OutputMethod` is always SDL on PSP; `Shader` only applies to desktop OpenGL builds.
 - Saves are written to `ms0:/PSP/GAME/<folder>/saves/` next to the EBOOT.
