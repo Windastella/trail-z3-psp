@@ -12,6 +12,7 @@
 #include "snes/ppu.h"
 
 #include "types.h"
+#include "features.h"
 #include "variables.h"
 
 #include "zelda_rtl.h"
@@ -286,11 +287,13 @@ static void SdlRenderer_EndDraw() {
   // The PSP backend ignores the viewport offset used by SDL logical scaling.
   SDL_Rect dst = {0, 0, 480, 272};
   if (!g_config.ignore_aspect_ratio) {
-    dst.w = 272 * g_snes_width / g_snes_height;
-    if (dst.w > 480) {
-      dst.w = 480;
-      dst.h = 480 * g_snes_height / g_snes_width;
-    }
+    // Integer-scale to fit the panel, then center the image. For the PSP
+    // widescreen viewport (424x240) this is an exact 1:1 copy.
+    int scale = IntMin(480 / g_snes_width, 272 / g_snes_height);
+    if (scale < 1)
+      scale = 1;
+    dst.w = g_snes_width * scale;
+    dst.h = g_snes_height * scale;
     dst.x = (480 - dst.w) / 2;
     dst.y = (272 - dst.h) / 2;
   }
@@ -344,6 +347,16 @@ int main(int argc, char** argv) {
   // Restore the SNES 32-sprite/34-sliver scanline limits. Removing them is a
   // PC-only enhancement that multiplies software-render cost on busy lines.
   g_config.no_sprite_limits = false;
+  // The PSP panel is 480x272 (~16:9). Keep the game at a 1:1 integer scale
+  // (the nearest integer scale that fits) and maximize the SNES viewport at
+  // that scale instead of stretching pixels. At 240 lines the panel aspect
+  // gives 240 * 480 / 272 = 423.5 -> 424 (84 extra pixels per side). The
+  // 424x240 image is centered at 1:1 on the 480x272 panel.
+  g_config.extended_aspect_ratio = 84;
+  g_config.extend_y = true;
+  g_config.ignore_aspect_ratio = false;
+  // Widescreen sprite/culling and visual fixes for the extended viewport.
+  g_config.features0 |= kFeatures0_ExtendScreen64 | kFeatures0_WidescreenVisualFixes;
 #endif
   g_snes_width = (g_config.extended_aspect_ratio * 2 + 256);
   g_snes_height = (g_config.extend_y ? 240 : 224);

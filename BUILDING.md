@@ -105,6 +105,7 @@ The gamepad bindings can be changed with the `[GamepadMap]` section of `zelda3.i
 - The launcher opens before gameplay with **Single Player**, **Host Game**, **Join Game**, **Options**, and **Quit**. Single-player play works without WLAN; Host Game and Join Game use PSP Ad Hoc and require WLAN enabled. See [Playing together](README.md#playing-together) for the co-op controls and save rules.
 - **Options** toggles the in-game FPS counter and, on desktop builds, the window-title FPS counter. The same defaults can be set with `DisplayPerf` and `DisplayPerfInTitle` in `zelda3.ini`.
 - `EnhancedMode7 = 1` in `zelda3.ini` is ignored on PSP because the 4x4 mode7 texture exceeds the PSP renderer's 512x512 texture limit.
+- PSP renders a 16:9 widescreen viewport with pixel-perfect 1:1 integer scaling: a 424×240 SNES viewport is centered on the 480×272 panel (28 px side and 16 px top/bottom borders). The launcher, gameplay, HUD, and co-op markers share this viewport, and the widescreen sprite/culling features are enabled. `ExtendedAspectRatio`, `IgnoreAspectRatio`, and `extend_y` are overridden on PSP.
 - `OutputMethod` is always SDL on PSP; `Shader` only applies to desktop OpenGL builds.
 - Saves are written to `ms0:/PSP/GAME/<folder>/saves/` next to the EBOOT.
 
