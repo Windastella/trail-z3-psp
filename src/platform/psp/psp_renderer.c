@@ -119,7 +119,7 @@ static PspVertex s_bgVerts[8][kTileVerts];
 static PspLineState s_lines[kMaxLines];
 static PspSpan s_spans[kMaxLines];
 
-static int s_width, s_height;
+static int s_width;
 static int s_viewportX, s_viewportY;
 static int s_extraLeftRight;
 static int s_rows;
@@ -179,8 +179,8 @@ static void PspRenderer_Destroy(void) {
 
 static void PspRenderer_BeginDraw(int width, int height, uint8 **pixels, int *pitch) {
   (void)width; (void)height;
-  // Gameplay no longer uses the full-frame software buffer. Keep the interface
-  // valid for callers that expect the RendererFuncs shape.
+  // Gameplay renders through PspRenderer_RenderFrame directly. Keep the
+  // interface valid for callers that expect the RendererFuncs shape.
   if (pixels) *pixels = NULL;
   if (pitch) *pitch = 0;
 }
@@ -557,7 +557,9 @@ static void PspProcessLine(Ppu *ppu, int line) {
   PspLineState *ls = &s_lines[y];
   PspCaptureLineState(ppu, ls);
   uint8 kind;
-  if (ls->forcedBlank) {
+  // Match the reference ppu_runLine: rows below 224 + extraBottomCur are
+  // blanked even when the PPU is otherwise enabled.
+  if (ls->forcedBlank || line >= 225 + ls->extraBottomCur) {
     kind = kLine_Blank;
   } else {
     kind = PspClassifyLine(ls);
@@ -959,6 +961,15 @@ static void PspBuildSpans(void) {
   }
 }
 
+static void PspDrawSoftRect(int top, int bottom, int x, int y, int width, int height) {
+  PspVertex *v = sceGuGetMemory(2 * sizeof(PspVertex));
+  v[0] = (PspVertex){0, (uint16)top, (int16)x, (int16)y, 0};
+  v[1] = (PspVertex){(uint16)s_width, (uint16)bottom, (int16)(x + width), (int16)(y + height), 0};
+  sceGuDrawArray(GU_SPRITES, GU_TEXTURE_16BIT | GU_VERTEX_16BIT | GU_TRANSFORM_2D,
+                 2, NULL, v);
+  s_listBytes += 2 * (int)sizeof(PspVertex) + 64;
+}
+
 static void PspDrawSoftStrips(void) {
   if (s_softMinY > s_softMaxY)
     return;
@@ -972,15 +983,7 @@ static void PspDrawSoftStrips(void) {
     int y0 = y;
     while (y <= s_softMaxY && s_lines[y].kind == kLine_Software)
       y++;
-    int y1 = y;
-    PspVertex *v = sceGuGetMemory(2 * sizeof(PspVertex));
-    v[0].u = 0; v[0].v = (uint16)y0;
-    v[0].x = (int16)s_viewportX; v[0].y = (int16)(s_viewportY + y0); v[0].z = 0;
-    v[1].u = (uint16)s_width; v[1].v = (uint16)y1;
-    v[1].x = (int16)(s_viewportX + s_width); v[1].y = (int16)(s_viewportY + y1); v[1].z = 0;
-    sceGuDrawArray(GU_SPRITES, GU_TEXTURE_16BIT | GU_VERTEX_16BIT | GU_TRANSFORM_2D,
-                   2, NULL, v);
-    s_listBytes += 2 * (int)sizeof(PspVertex) + 64;
+    PspDrawSoftRect(y0, y, s_viewportX, s_viewportY + y0, s_width, y - y0);
   }
 }
 
@@ -1044,10 +1047,30 @@ static void PspDrawNativeFrame(void) {
   }
 }
 
+static void PspBeginFrame(void) {
+  s_listBytes = 0;
+  s_boundTex = kTextureNone;
+  sceGuStart(GU_DIRECT, s_list);
+  PspApplyBaseState();
+  sceGuScissor(0, 0, kPanelWidth, kPanelHeight);
+  sceGuClearColor(0xff000000);
+  sceGuClear(GU_COLOR_BUFFER_BIT);
+}
+
+static void PspPresentFrame(void) {
+  sceGuFinish();
+  sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE);
+  sceDisplayWaitVblankStart();
+  sceGuSwapBuffers();
+  if (!s_display_enabled) {
+    sceGuDisplay(GU_TRUE);
+    s_display_enabled = true;
+  }
+}
+
 void PspRenderer_RenderFrame(int width, int height, uint32 render_flags, bool coop, int fps) {
   Ppu *ppu = g_zenv.ppu;
   s_width = width;
-  s_height = height;
   s_rows = height;
   s_viewportX = (kPanelWidth - width) / 2;
   s_viewportY = (kPanelHeight - height) / 2;
@@ -1063,8 +1086,6 @@ void PspRenderer_RenderFrame(int width, int height, uint32 render_flags, bool co
   s_bgAtlasHashPinned = false;
   s_sprAtlasHashPinned = false;
   memset(s_bgEnsure, 0, sizeof(s_bgEnsure));
-  s_listBytes = 0;
-  s_boundTex = kTextureNone;
   if (++s_stampGen == 0) {
     s_stampGen = 1;
     memset(s_bgStamp, 0, sizeof(s_bgStamp));
@@ -1088,25 +1109,14 @@ void PspRenderer_RenderFrame(int width, int height, uint32 render_flags, bool co
 
   PspBuildSpans();
 
-  sceGuStart(GU_DIRECT, s_list);
-  PspApplyBaseState();
-  sceGuScissor(0, 0, kPanelWidth, kPanelHeight);
-  sceGuClearColor(0xff000000);
-  sceGuClear(GU_COLOR_BUFFER_BIT);
+  PspBeginFrame();
 
   if (s_spanCount)
     PspDrawNativeFrame();
   PspDrawSoftStrips();
   PspDrawOverlays(coop, fps);
 
-  sceGuFinish();
-  sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE);
-  sceDisplayWaitVblankStart();
-  sceGuSwapBuffers();
-  if (!s_display_enabled) {
-    sceGuDisplay(GU_TRUE);
-    s_display_enabled = true;
-  }
+  PspPresentFrame();
 }
 
 const struct RendererFuncs kPspRendererFuncs = {
