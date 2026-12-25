@@ -10,6 +10,8 @@ This document defines the target behavior for the first PSP release. It covers s
 
 ## PSP gameplay performance
 
+The [data-driven PSP gameplay renderer specification](PSP_TILE_RENDERER_SPEC.md) defines the implementation and acceptance criteria for native tile rendering across all scenes.
+
 Target **60 gameplay updates and 60 presented frames per second** during normal play, including the opening storm. At 60 FPS the total frame budget is about 16.67 ms. The following observations are player reports pending measurement on a recorded device and build.
 
 | Scene | Reported FPS | Implied average frame interval |
