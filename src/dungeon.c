@@ -2254,8 +2254,8 @@ void Door_Draw_Helper4(uint8 door_type, uint16 dsto) {
   }
 }
 
-const uint16 *GetRoomDoorInfo(int room) {
-  return (uint16 *)(kDungeonRoom + kDungeonRoomDoorOffs[room]);
+const Unaligned16 *GetRoomDoorInfo(int room) {
+  return (const Unaligned16 *)(kDungeonRoom + kDungeonRoomDoorOffs[room]);
 }
 
 const uint8 *GetRoomHeaderPtr(int room) {
@@ -3728,7 +3728,7 @@ void Dungeon_LoadHeader() {  // 81b564
   dung_savegame_state_bits = (x & 0xff0) << 4;
   dung_quadrants_visited = x & 0xf;
 
-  const uint16 *dp = GetRoomDoorInfo(dungeon_room_index);
+  const Unaligned16 *dp = GetRoomDoorInfo(dungeon_room_index);
   int i = 0;
   for (; dp[i] != 0xffff; i++)
     dung_door_tilemap_address[i] = dp[i];
@@ -3789,7 +3789,7 @@ void Dungeon_CheckAdjacentRoomsForOpenDoors(int idx, int room) {  // 81b759
 }
 
 void Dungeon_LoadAdjacentRoomDoors(int room) {  // 81b7ef
-  const uint16 *dp = GetRoomDoorInfo(room);
+  const Unaligned16 *dp = GetRoomDoorInfo(room);
   adjacent_doors_flags = (save_dung_info[room] & 0xf000) | 0xf00;
   for (int i = 0; ; i++) {
     uint16 a = dp[i];

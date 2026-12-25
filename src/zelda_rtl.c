@@ -1,4 +1,6 @@
 #include "coop.h"
+#include "platform/psp/psp_platform.h"
+#include <errno.h>
 #include "zelda_rtl.h"
 #include "variables.h"
 #include "misc.h"
@@ -876,10 +878,14 @@ void PatchCommand(char c) {
 void ZeldaReadSram() {
   FILE *f = fopen("saves/sram.dat", "rb");
   if (f) {
-    if (fread(g_zenv.sram, 1, 8192, f) != 8192)
+    size_t bytes = fread(g_zenv.sram, 1, 8192, f);
+    PspPlatform_Log("Read saves/sram.dat: %u of 8192 bytes", (unsigned)bytes);
+    if (bytes != 8192)
       fprintf(stderr, "Error reading saves/sram.dat\n");
     fclose(f);
     EmuSynchronizeWholeState();
+  } else {
+    PspPlatform_Log("Cannot open saves/sram.dat: %s", strerror(errno));
   }
 }
 

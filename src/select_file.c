@@ -6,6 +6,7 @@
 #include "overworld.h"
 #include "messaging.h"
 #include "sprite.h"
+#include "platform/psp/psp_platform.h"
 
 #define selectfile_R16 g_ram[0xc8]
 #define selectfile_R17 g_ram[0xc9]
@@ -93,7 +94,7 @@ void SelectFile_Func17(int k) {
   static const uint16 kSelectFile_DrawName_VramOffs[3] = {8, 0x5c, 0xb0};
   static const uint16 kSelectFile_DrawName_HealthVramOffs[3] = {0x16, 0x6a, 0xbe};
   uint8 *sram = g_zenv.sram + 0x500 * k;
-  uint16 *name = (uint16 *)(sram + kSrmOffs_Name);
+  Unaligned16 *name = (Unaligned16 *)(sram + kSrmOffs_Name);
   uint16 *dst = vram_upload_data + kSelectFile_DrawName_VramOffs[k] / 2;
   for (int i = 5; i >= 0; i--) {
     uint16 t = *name++ + 0x1800;
@@ -101,15 +102,15 @@ void SelectFile_Func17(int k) {
     dst[21] = t + 0x10;
     dst++;
   }
-  int health = sram[kSrmOffs_Health] >> 3;
+  int health = IntMin(sram[kSrmOffs_Health] >> 3, 20);
   dst = vram_upload_data + kSelectFile_DrawName_HealthVramOffs[k] / 2;
   uint16 *dst_org = dst;
   int row = 10;
-  do {
+  while (health-- > 0) {
     *dst++ = 0x520;
     if (--row == 0)
       dst = dst_org + 21;
-  } while (--health);
+  }
 }
 
 void SelectFile_Func16() {
@@ -225,6 +226,9 @@ void Module_SelectFile_0() {  // 8ccd9d
   InitializeTilesets();
   LoadFileSelectGraphics();
   Intro_ValidateSram();
+  PspPlatform_Log("File select: validated slots 1/2/3 (1 = occupied): %d/%d/%d",
+                  WORD(g_zenv.sram[0x3e5]) == 0x55aa, WORD(g_zenv.sram[0x8e5]) == 0x55aa,
+                  WORD(g_zenv.sram[0xde5]) == 0x55aa);
   DecompressEnemyDamageSubclasses();
 }
 
@@ -315,7 +319,7 @@ void FileSelect_Main() {  // 8ccebd
     selectfile_var2 = selectfile_R16;
 
   for (int k = 0; k < 3; k++) {
-    if (*(uint16 *)(cart + k * 0x500 + 0x3E5) == 0x55AA) {
+    if (WORD(cart[k * 0x500 + 0x3e5]) == 0x55AA) {
       selectfile_arr1[k] = 1;
       SelectFile_Func5_DrawOams(k);
       SelectFile_Func6_DrawOams2(k);
@@ -442,7 +446,7 @@ void CopyFile_SelectionAndBlinker() {  // 8cd13f
 
   for (int k = 0; k != 3; k++) {
     if (selectfile_arr1[k] & 1) {
-      const uint16 *name = (uint16 *)(g_zenv.sram + 0x500 * k + kSrmOffs_Name);
+      const Unaligned16 *name = (Unaligned16 *)(g_zenv.sram + 0x500 * k + kSrmOffs_Name);
       uint16 *dst = vram_upload_data + kCopyFile_SelectionAndBlinker_Dst[k] / 2;
       for (int i = 0; i != 6; i++) {
         uint16 t = *name++ + 0x1800;
@@ -540,7 +544,7 @@ void CopyFile_TargetSelectionAndBlink() {  // 8cd27b
     dst[10] = t + 0x10;
     dst += 2;
     if (selectfile_arr1[k]) {
-      const uint16 *name = (uint16 *)(g_zenv.sram + 0x500 * k + kSrmOffs_Name);
+      const Unaligned16 *name = (Unaligned16 *)(g_zenv.sram + 0x500 * k + kSrmOffs_Name);
       for (int i = 0; i != 6; i++) {
         uint16 t = *name++ + 0x1800;
         dst[0] = t;
@@ -748,7 +752,7 @@ void NameFile_EraseSave() {  // 8cd89c
   int offs = selectfile_R16 * 0x500;
   attract_legend_ctr = offs;
   memset(g_zenv.sram + offs, 0, 0x500);
-  uint16 *name = (uint16 *)(g_zenv.sram + offs + kSrmOffs_Name);
+  Unaligned16 *name = (Unaligned16 *)(g_zenv.sram + offs + kSrmOffs_Name);
   name[0] = name[1] = name[2] = name[3] = name[4] = name[5] = 0xa9;
 }
 
