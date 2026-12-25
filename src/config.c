@@ -532,6 +532,9 @@ static bool ParseOneConfigFile(const char *filename, int depth) {
 
 void ParseConfigFile(const char *filename) {
   g_config.msuvolume = 100;  // default msu volume, 100%
+  // Start with reduced weather so the opening storm avoids lightning spikes
+  // unless the config explicitly selects Full.
+  g_config.weather_effects = kWeatherEffects_Reduced;
 
   if (filename != NULL || !ParseOneConfigFile("zelda3.user.ini", 0)) {
     if (filename == NULL)
