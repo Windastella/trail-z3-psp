@@ -22,3 +22,4 @@ __pycache__
 /glsl-shaders
 /token.txt
 /build/
+/node_modules/

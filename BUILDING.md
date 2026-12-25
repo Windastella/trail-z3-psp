@@ -54,6 +54,19 @@ make -f Makefile.psp -j"$(nproc)"
 
 `make psp`, `make psp_clean`, and `make psp_pkg` are shortcuts for the same commands.
 
+`package.json` tracks the project version and provides npm script shortcuts (Node.js is optional; the Makefiles do not depend on it):
+
+```sh
+npm run build          # Linux build (alias: npm run build:linux)
+npm run build:psp      # PSP build
+npm run package:psp    # PSP build + staged build/psp/Zelda3/
+npm run clean          # Linux object/executable cleanup (alias: npm run clean:linux)
+npm run clean:psp      # remove build/psp
+npm run version        # print the version from package.json
+```
+
+The version in `package.json` is written to `APP_VER` in the PSP `PARAM.SFO`. Use `npm version patch|minor|major` to bump it.
+
 ## Output
 
 - `build/psp/EBOOT.PBP` — bootable PSP package (the ELF is also at `build/psp/zelda3_psp.elf`).

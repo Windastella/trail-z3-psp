@@ -70,7 +70,6 @@ static void PspPlatform_SetWorkingDirectory(const char *boot_path) {
 
 void PspPlatform_Init(const char *boot_path) {
   PspPlatform_SetWorkingDirectory(boot_path);
-  sceIoMkdir("saves", 0777);
 }
 
 void PspPlatform_ShowError(const char *error) {

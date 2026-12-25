@@ -39,6 +39,12 @@ EBOOT := $(BUILD_DIR)/EBOOT.PBP
 APP_DIR := $(BUILD_DIR)/Zelda3
 PSP_EBOOT_TITLE := Zelda 3 PSP
 
+# package.json is the single source of truth for the version shown in PARAM.SFO.
+PSP_APP_VERSION := $(shell sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' package.json 2>/dev/null | head -n1)
+ifeq ($(strip $(PSP_APP_VERSION)),)
+PSP_APP_VERSION := 0.0.0
+endif
+
 # OpenGL/desktop shader sources cannot be used on PSP (the SDL renderer is used).
 PSP_EXCLUDED_SRCS := src/opengl.c src/glsl_shader.c
 SRCS := $(filter-out $(PSP_EXCLUDED_SRCS),$(wildcard src/*.c snes/*.c)) \
@@ -69,8 +75,8 @@ $(ELF): $(OBJS) | $(BUILD_DIR)
 	$(CC) $(OBJS) $(LDFLAGS) $(LIBS) -o $@
 	$(FIXUP_IMPORTS) $@
 
-$(SFO): | $(BUILD_DIR)
-	$(MKSFO) -d MEMSIZE=2 '$(PSP_EBOOT_TITLE)' $@
+$(SFO): package.json | $(BUILD_DIR)
+	$(MKSFO) -d MEMSIZE=2 -s APP_VER=$(PSP_APP_VERSION) '$(PSP_EBOOT_TITLE)' $@
 
 $(EBOOT): $(ELF) $(SFO)
 	$(STRIP) $(ELF) -o $(BUILD_DIR)/zelda3_psp_strip.elf

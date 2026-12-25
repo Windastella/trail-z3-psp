@@ -1,0 +1,21 @@
+{
+  "name": "zelda3-psp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "PSP port of the Zelda3 (A Link to the Past) C reimplementation, with a Linux reference build.",
+  "license": "MIT",
+  "scripts": {
+    "build": "make -j\"$(nproc)\"",
+    "build:linux": "make -j\"$(nproc)\"",
+    "build:psp": "make -f Makefile.psp -j\"$(nproc)\"",
+    "assets": "make zelda3_assets.dat",
+    "start": "./zelda3",
+    "start:psp": "npm run package:psp && flatpak run --filesystem=\"$PWD/build/psp/Zelda3\" org.ppsspp.PPSSPP \"$PWD/build/psp/Zelda3/EBOOT.PBP\"",
+    "package:psp": "make -f Makefile.psp pkg",
+    "clean": "make clean_obj",
+    "clean:linux": "make clean_obj",
+    "clean:psp": "make -f Makefile.psp clean",
+    "clean:all": "make clean_obj && make -f Makefile.psp clean",
+    "version": "node -p \"require('./package.json').version\""
+  }
+}

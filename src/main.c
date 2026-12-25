@@ -226,8 +226,10 @@ static bool SdlRenderer_Init(SDL_Window *window) {
     printf("\n");
   }
   g_renderer = renderer;
+#ifndef PSP
   if (!g_config.ignore_aspect_ratio)
     SDL_RenderSetLogicalSize(renderer, g_snes_width, g_snes_height);
+#endif
   if (g_config.linear_filtering)
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "best");
 
@@ -270,7 +272,22 @@ static void SdlRenderer_EndDraw() {
 //  float v = (double)(after - before) / SDL_GetPerformanceFrequency();
 //  printf("%f ms\n", v * 1000);
   SDL_RenderClear(g_renderer);
+#ifdef PSP
+  // The PSP backend ignores the viewport offset used by SDL logical scaling.
+  SDL_Rect dst = {0, 0, 480, 272};
+  if (!g_config.ignore_aspect_ratio) {
+    dst.w = 272 * g_snes_width / g_snes_height;
+    if (dst.w > 480) {
+      dst.w = 480;
+      dst.h = 480 * g_snes_height / g_snes_width;
+    }
+    dst.x = (480 - dst.w) / 2;
+    dst.y = (272 - dst.h) / 2;
+  }
+  SDL_RenderCopy(g_renderer, g_texture, &g_sdl_renderer_rect, &dst);
+#else
   SDL_RenderCopy(g_renderer, g_texture, &g_sdl_renderer_rect, NULL);
+#endif
   SDL_RenderPresent(g_renderer); // vsyncs to 60 FPS?
 }
 
@@ -416,7 +433,9 @@ int main(int argc, char** argv) {
   if (argc >= 1 && !g_run_without_emu)
     LoadRom(argv[0]);
 
-  mkdir("saves", 0755);
+  struct stat save_dir;
+  if (stat("saves", &save_dir) != 0)
+    mkdir("saves", 0755);
 
   ZeldaReadSram();
 

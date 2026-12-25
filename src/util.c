@@ -171,23 +171,38 @@ void ByteArray_AppendByte(ByteArray *arr, uint8 v) {
   arr->data[arr->size - 1] = v;
 }
 
+// Reads that may not be naturally aligned. Plain pointer casts compile to lw/lhu
+// on MIPS, which fault on misaligned addresses on PSP hardware; memcpy compiles
+// to byte/unaligned-safe loads instead.
+static uint16 ReadU16LE(const uint8 *p) {
+  uint16 v;
+  memcpy(&v, p, sizeof(v));
+  return v;
+}
+
+static uint32 ReadU32LE(const uint8 *p) {
+  uint32 v;
+  memcpy(&v, p, sizeof(v));
+  return v;
+}
+
 // Automatically selects between 16 or 32 bit indexes. Can hold up to 8192 elements in 16-bit mode.
 MemBlk FindIndexInMemblk(MemBlk data, size_t i) {
   if (data.size < 2)
     return (MemBlk) { 0, 0 };
   size_t end = data.size - 2, left_off, right_off;
-  size_t mx = *(uint16 *)(data.ptr + end);
+  size_t mx = ReadU16LE(data.ptr + end);
   if (mx < 8192) {
     if (i > mx || mx * 2 > end)
       return (MemBlk) { 0, 0 };
-    left_off = ((i == 0) ? mx * 2 : mx * 2 + *(uint16 *)(data.ptr + i * 2 - 2));
-    right_off = (i == mx) ? end : mx * 2 + *(uint16 *)(data.ptr + i * 2);
+    left_off = ((i == 0) ? mx * 2 : mx * 2 + ReadU16LE(data.ptr + i * 2 - 2));
+    right_off = (i == mx) ? end : mx * 2 + ReadU16LE(data.ptr + i * 2);
   } else {
     mx -= 8192;
     if (i > mx || mx * 4 > end)
       return (MemBlk) { 0, 0 };
-    left_off = ((i == 0) ? mx * 4 : mx * 4 + *(uint32 *)(data.ptr + i * 4 - 4));
-    right_off = (i == mx) ? end : mx * 4 + *(uint32 *)(data.ptr + i * 4);
+    left_off = ((i == 0) ? mx * 4 : mx * 4 + ReadU32LE(data.ptr + i * 4 - 4));
+    right_off = (i == mx) ? end : mx * 4 + ReadU32LE(data.ptr + i * 4);
   }
   if (left_off > right_off || right_off > end)
     return (MemBlk) { 0, 0 };
