@@ -24,6 +24,33 @@ Target **60 gameplay updates and 60 presented frames per second** during normal 
 3. Count completed simulation updates and presentations separately over elapsed wall time. Report both rates, median and 95th-percentile frame intervals, and the slowest one-second window for each scene and run. Do not combine indoor and outdoor results.
 4. Collect timing samples in memory and write summaries after each run. Verify results with detailed profiling disabled. The gameplay counter in `DrawPpuFrameWithPerf` counts completed presentations over one-second intervals. Record simulation and renderer timings separately for diagnosis.
 
+### Later-game regression checkpoints
+
+A Linux scan sampled every 120th frame across all 13 reference replays. The table shows follow-up PPSSPP measurements for 48 updates after each checkpoint, with audio emulation enabled and the default graphics settings. FPS is estimated from emulated frame intervals. These short samples identify candidates for longer tests. Repeat the 30-second protocol on hardware before treating them as sustained rates.
+
+| Location (decimal ID) | Replay chapter / frame | PPU ms per frame | Estimated FPS |
+| --- | ---: | ---: | ---: |
+| Ganon's Tower, room 13 | 13 / 66840 | 20.11 | 47.9 |
+| Palace of Darkness, room 106 | 6 / 69120 | 20.17 | 48.1 |
+| Skull Woods boss room 89 | 8 / 34320 | 19.90 | 48.3 |
+| Turtle Rock exterior, area 7 | 12 / 30480 | 19.47 | 49.0 |
+| Fairy cave, room 277 | 7 / 67560 | 19.66 | 49.0 |
+| Mad Batter, room 227 | 7 / 47760 | 19.62 | 49.4 |
+| Turtle Rock, room 20 | 12 / 50160 | 19.44 | 49.7 |
+| Eastern Palace, room 185 | 2 / 66120 | 19.23 | 50.0 |
+| Skull Woods NW, area 64 | 9 / 2520 | 18.89 | 51.2 |
+| Skull Woods, room 57 | 8 / 42360 | 18.35 | 51.9 |
+| Castle tower, room 208 | 5 / 36600 | 18.47 | 51.9 |
+| Sewers, room 65 | 1 / 27840 | 17.91 | 53.2 |
+
+Prioritize three renderer cases. Compare output with the reference replay across lighting and camera changes.
+
+- **Backdrop-only blending** — Rooms 89, 185, 227, 20, and 57 and area 7 use color math mask `0x20`. Test bypassing per-channel math on non-backdrop pixels while preserving color-window clipping.
+- **Dark rooms** — Rooms 106, 208, and 65 use subtractive lighting. Profile fixed-color subtraction and window boundaries as the light moves.
+- **Layered effects** — Test the flashing background in room 13 and the overlay in area 64. Measure how often a single cached overlay color covers the scene.
+
+Use chapter 10 frame 10800 (Mode 7 map), chapter 6 frame 73920 (sprite-heavy room 90), and chapter 1 frame 18840 (room 128) as comparison cases. All three stayed near refresh rate in the short test.
+
 ### Current rendering path
 
 The CPU renders SNES backgrounds, sprites, and color blending into a pixel buffer. SDL2 uses the PSP Graphics Engine to scale and present the completed texture. The PSP build requests a 333 MHz CPU clock, which can increase battery use. The renderer caches brightness-adjusted palette colors, repeated half-add blends, and active sprite indices. Recheck output against the reference replay when changing those paths.
