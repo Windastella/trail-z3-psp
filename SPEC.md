@@ -5,8 +5,52 @@ This document defines the target behavior for the first PSP release. It covers s
 ## PSP build
 
 - Provide a PSP build target using the PSP toolchain. Document the prerequisites, clean build command, output path, and installation under `PSP/GAME/`.
-- Produce an `EBOOT.PBP` that runs on PSP hardware. Keep user-extracted `zelda3_assets.dat` separate and document where to place it. Report missing assets clearly at startup.
+- Produce an `EBOOT.PBP` that runs on PSP hardware. Keep game data separate from the executable. Support first-run conversion on the PSP without a PC.
 - Support the PSP display, audio, physical controls, and local save and load. Single-player play must work with WLAN disabled.
+
+## Connection launcher
+
+Open a controller-driven launcher in the game window before the first gameplay frame. Keep the launcher and game in one executable so the connection stays open when play begins.
+
+### First-run game data setup
+
+Run setup before loading game graphics, initializing gameplay, or starting networking. The setup screen must work without any game assets. Each console prepares its own data.
+
+1. Check for `zelda3_assets.dat` beside the executable. Validate its signature, asset count, and entry bounds using the game loader's checks. If valid, open the main menu immediately, even when the ROM is absent.
+2. Otherwise look for the player's US ROM at `ms0:/roms/zelda3.sfc` on PSP. Create the `roms` folder at the Memory Stick root if missing. For Linux development use `roms/zelda3.sfc` beside the executable and accept the existing `zelda3.sfc` beside the executable as a fallback.
+3. If no ROM is found, display the full expected path and offer **Check Again** and **Quit**. Check Again rescans without restarting. On PSP show this prompt:
+
+   > Game data is missing. Place your US ROM at `ms0:/roms/zelda3.sfc`, then select **Check Again**.
+
+4. When the ROM is present, verify the supported US version and automatically convert it. Show **Preparing game data…** while keeping the UI responsive. Write to a temporary file beside the executable, validate the result, then rename it to `zelda3_assets.dat`. Leave the ROM untouched.
+5. On success, open the main menu in the same session. On an unsupported ROM, insufficient space, write error, or conversion failure, explain how to correct the problem and offer **Retry** and **Quit**. Never load partial output or enable play before validation succeeds.
+
+The current `LoadAssets()` exits on failure before SDL startup. Split validation from game initialization so the launcher can recover. Linux can use the existing Python extractor with a configurable output path. PSP needs a native conversion path. The existing `ApplyBps` code is a candidate if a compatible patch is available and its output matches the Linux extractor.
+
+### Main menu
+
+| Menu option | Behavior |
+| --- | --- |
+| Single Player | Default selection. Go directly to the normal game startup without initializing networking. |
+| Host Game | Advertise one open slot. Show the host name and waiting status. Stop advertising when a guest connects. |
+| Join Game | Discover nearby sessions, list hosts by name, and let the player select one. Show an empty state and a refresh action when no hosts are available. |
+| Quit | Close any active session and exit. |
+
+### Lobby and handoff
+
+1. Show connection progress and allow cancellation throughout discovery and setup. Reject a second guest or incompatible protocol version with a clear message.
+2. Display both players, their roles, and readiness. The guest selects **Ready**. Enable **Start Game** for the host only after the guest is ready.
+3. The host sends the initial shared game state. Wait for the guest to acknowledge it before starting simulation. Pass the established session and player roles into gameplay, and consume the launch button press so it cannot activate a game control.
+4. If the guest leaves the lobby, reset readiness and reopen the host's slot. If the host leaves, return the guest to discovery. On timeout, WLAN failure, or connection loss, release stale session resources, explain the failure, and offer **Retry** and **Back**. Offline play must remain available.
+
+### UI integration
+
+Use a small C menu with SDL2 input and bitmap text. The existing game already polls SDL2 keyboard and controller events and presents pixel buffers through `RendererFuncs`. These menus need only a focused list, status text, and actions. Reusing that interface keeps both Linux rendering paths available without adding a widget toolkit or font runtime.
+
+- In `src/main.c`, route events to the launcher after renderer and controller setup. Skip gameplay input, simulation, and game audio while the launcher is active.
+- Draw into the existing `BeginDraw` / `EndDraw` buffer at its configured dimensions. Use a standalone bitmap alphabet for names, labels, and errors. Keep the selected row visible and mark it with a cursor as well as color.
+- Map D-pad or arrow keys to navigation, Cross or Enter to confirm, and Circle or Escape to go back. Show the active platform's button hints.
+- Keep the menu state independent of networking. Poll discovery, connection, readiness, and disconnect events without blocking rendering or input. Use a simulated session provider for Linux tests and a PSP Ad Hoc provider on hardware.
 
 ## Local co-op
 
@@ -24,11 +68,21 @@ A transition is any event that moves play to a different room, screen, map, or w
 
 ## Acceptance tests
 
-Use two PSP systems for co-op tests. Verify the outcome on both screens.
+Exercise launcher states on Linux with simulated peers. Verify real Ad Hoc behavior on two PSP systems. Verify the outcome on both screens.
 
 | Scenario | Expected result |
 | --- | --- |
+| No assets or ROM | The launcher shows the expected ROM path. Play and networking remain unavailable. |
+| First run with a valid ROM or insertion followed by Check Again | Conversion runs automatically and opens the menu without restarting. The generated file matches the Linux reference output. |
+| Subsequent launch without the ROM | Valid assets open the menu without conversion or a ROM prompt. |
+| Corrupt assets or interrupted conversion | Ignore partial output. Rebuild from a valid ROM or prompt for one. |
+| Wrong ROM or insufficient space | Show the cause, allow retry after correction, and preserve the source file. |
 | Clean PSP build and offline launch | The documented build produces a bootable package. With WLAN off, start a game, move, save, and reload. |
+| Launcher navigation | Complete every menu action with a controller alone and again with a keyboard on Linux. |
+| Scan with no hosts | Cancel or refresh during discovery. Return to Single Player without restarting. |
+| Guest joins and leaves before launch | Start stays disabled until Ready. Leaving clears readiness and reopens the slot. |
+| Start co-op | Both peers enter the same initial state exactly once. The launch button does not trigger a gameplay action. |
+| Connection failure | Simulate a timeout or incompatible peer. Verify the error, retry, and return to offline play. |
 | Ad Hoc session | The guest finds and joins the host without a router. Both players can move independently and see each other. |
 | Guest enters stairs while host is across the room | Both arrive at the guest's stair landing on the same floor and coordinates. |
 | Host crosses a screen boundary while guest stays behind | Both arrive together at the host's entry point. |

@@ -9,6 +9,8 @@
 | Goal | Planned behavior |
 | --- | --- |
 | Native PSP build | Package the game as `EBOOT.PBP` with PSP controls, display, audio, and offline saves. |
+| [First-run setup](SPEC.md#first-run-game-data-setup) | If game data is missing, prompt for `ms0:/roms/zelda3.sfc` on PSP and automatically convert it to `zelda3_assets.dat`. Later launches reuse the assets. |
+| [Connection launcher](SPEC.md#connection-launcher) | Choose offline play, host a session, or join a nearby host from a controller-driven menu. |
 | Local co-op | One PSP hosts and a second joins over Ad Hoc without a router. Each player controls their own character in the same world. |
 | Shared area transitions | Either player can lead both players through doors, stairs, screen boundaries, and warps. |
 
