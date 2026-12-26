@@ -70,10 +70,10 @@ On PSP, show the physical PlayStation button glyph for each action throughout fi
 
 | Game input | Default PSP prompt |
 | --- | --- |
-| A | ○ Circle |
-| B | × Cross |
-| X | △ Triangle |
-| Y | □ Square |
+| A | × Cross |
+| B | ○ Circle |
+| X | □ Square |
+| Y | △ Triangle |
 | L / R | L / R shoulder icons |
 | Start / Select | START / SELECT |
 | Direction | Corresponding D-pad arrow |

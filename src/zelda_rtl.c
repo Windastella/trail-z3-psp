@@ -790,6 +790,9 @@ void ZeldaSetLanguage(const char *language) {
   g_zenv.dialogue_blk = kDialogue(found.ptr[0]);
   g_zenv.dialogue_font_blk = kDialogueFont(found.ptr[1]);
   g_zenv.dialogue_flags = found.ptr[2];
+  // Swedish and Polish use the four icon slots for other characters.
+  if (found.ptr != kDefaultConf && (strcmp(language, "sv") == 0 || strcmp(language, "pl") == 0))
+    g_zenv.dialogue_flags |= kDialogueFlag_NoButtonGlyphs;
 }
 
 

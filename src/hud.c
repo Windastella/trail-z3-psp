@@ -3,6 +3,7 @@
 
 #include "variables.h"
 #include "messaging.h"
+#include "config.h"
 
 enum {
   kNewStyleInventory = 0,
@@ -930,80 +931,28 @@ static const ItemBoxGfx *Hud_GetIconForItem(int i) {
   return &kHudItemBoxGfxPtrs[i - 1][item_val];
 }
 
-static void CopyTilesForSwitchLR(int switch_lr) {
-#define PV(a0,a1,a2,a3,a4,a5,a6,a7)  ((a0 & 1) << 7 | (a0 >> 1 & 1) << 15 | (a1 & 1) << 6 | (a1 >> 1 & 1) << 14 | (a2 & 1) <<5 | (a2 >> 1&1) <<13 | (a3 & 1) << 4 | (a3>> 1 & 1) << 12 | (a4 & 1) << 3 | (a4 >> 1 & 1) << 11 | (a5 & 1) << 2 | (a5 >> 1 & 1) << 10 | (a6 & 1) << 1 | (a6 >> 1 & 1) << 9 | (a7 & 1) << 0 | (a7 >> 1 & 1) << 8) 
-    
-  if (switch_lr == 3) {
-    static const uint16 kBytesForNewTile0xC_TopOfR[8] = {
-      PV(1,1,1,1,1,1,3,3),
-      PV(1,1,1,1,1,1,1,3),
-      PV(1,1,1,1,1,1,1,1),
-      PV(1,1,1,3,3,1,1,1),
-      PV(1,1,1,3,3,1,1,1),
-      PV(1,1,1,3,3,1,1,1),
-      PV(1,1,1,3,3,1,1,1),
-      PV(1,1,1,1,1,1,1,3)
-    };
-    memcpy(&g_zenv.vram[0x7000 + 0xc * 8], kBytesForNewTile0xC_TopOfR, sizeof(kBytesForNewTile0xC_TopOfR));
-
-    static const uint16 kBytesForNewTile0xD_BottomofR[8] = {
-      PV(1,1,1,1,1,1,3,3),
-      PV(1,1,1,3,1,1,1,3),
-      PV(1,1,1,3,3,1,1,1),
-      PV(1,1,1,3,3,1,1,1),
-      PV(1,1,1,3,3,1,1,1),
-      PV(1,1,1,3,3,1,1,1),
-      PV(1,1,1,3,3,1,1,1),
-      PV(1,1,1,3,3,1,1,1)
-    };
-    memcpy(&g_zenv.vram[0x7000 + 0xd * 8], kBytesForNewTile0xD_BottomofR, sizeof(kBytesForNewTile0xD_BottomofR));
-  } else if (switch_lr == 2) {
-    static const uint16 kBytesForNewTile0xE_TopOfL[8] = {
-      PV(1,1,1,3,3,3,3,3),
-      PV(1,1,1,3,3,3,3,3),
-      PV(1,1,1,3,3,3,3,3),
-      PV(1,1,1,3,3,3,3,3),
-      PV(1,1,1,3,3,3,3,3),
-      PV(1,1,1,3,3,3,3,3),
-      PV(1,1,1,3,3,3,3,3),
-      PV(1,1,1,3,3,3,3,3)
-    };
-    memcpy(&g_zenv.vram[0x7000 + 0xe * 8], kBytesForNewTile0xE_TopOfL, sizeof(kBytesForNewTile0xE_TopOfL));
-
-    static const uint16 kBytesForNewTile0xF_BottomofL[8] = {
-      PV(1,1,1,3,3,3,3,3),
-      PV(1,1,1,3,3,3,3,3),
-      PV(1,1,1,3,3,3,3,3),
-      PV(1,1,1,3,3,3,3,3),
-      PV(1,1,1,3,3,3,3,3),
-      PV(1,1,1,1,1,1,1,1),
-      PV(1,1,1,1,1,1,1,1),
-      PV(1,1,1,1,1,1,1,1)
-    };
-    memcpy(&g_zenv.vram[0x7000 + 0xf * 8], kBytesForNewTile0xF_BottomofL, sizeof(kBytesForNewTile0xF_BottomofL));
-  }
-#undef PV
-}
-
 static const uint8 kSwitchLR_palettes[] = { 7, 3, 4, 4 };
+
+static void Hud_DrawButtonPrompt(uint16 *dst, uint16 tile, int command) {
+  const uint8 *rows = ButtonPromptRows(command);
+  uint16 *gfx = &g_zenv.vram[0x7000 + (tile & 0x3ff) * 8];
+  for (int y = 0; y < 8; y++)
+    gfx[y] = rows[y] * 0x101;
+  dst[0] = tile;
+  dst[32] = (tile & 0xfc00) | 0xf5;
+}
 
 void Hud_DrawYButtonItems() {  // 8de3d9
   uint16 *dst = uvram_screen.row[0].col;
   int x = kNewStyleInventory ? 0 : 1;
 
   int btn_index = GetCurrentItemButtonIndex();
-  CopyTilesForSwitchLR(btn_index);
   Hud_DrawBox(dst, x, 5, 20 - x, 19, kSwitchLR_palettes[btn_index]);
-  static const uint16 kEquipmentLetterTiles[4][2] = {
-    {0x3CF0, 0x3CF1},  // Y
-    {0x2CF0, 0x2CF0 | 0x8000},  // X
-    {0x200E | 4 << 10, 0x200F | 4 << 10},  // L
-    {0x200C | 4 << 10, 0x200D | 4 << 10}   // R
-   };
+  static const uint8 kItemCommands[] = {kButtonPromptY, kButtonPromptX, kButtonPromptL, kButtonPromptR};
 
   if (!kNewStyleInventory) {
-    dst[HUDXY(2, 6)] = kEquipmentLetterTiles[btn_index][0];
-    dst[HUDXY(2, 7)] = kEquipmentLetterTiles[btn_index][1]; 
+    uint16 tile = 0x20f0 | kSwitchLR_palettes[btn_index] << 10;
+    Hud_DrawButtonPrompt(&dst[HUDXY(2, 6)], tile, kItemCommands[btn_index]);
   }
   dst[HUDXY(x + 2, 5)] = 0x246E;
   dst[HUDXY(x + 3, 5)] = 0x246F;
@@ -1042,10 +991,8 @@ void Hud_DrawAbilityBox() {  // 8de6b6
     }
   }
   // A
-  if (!kNewStyleInventory) {
-    dst[HUDXY(2, 22)] = 0xA4F0;
-    dst[HUDXY(2, 23)] = 0x24F2;
-  }
+  if (!kNewStyleInventory)
+    Hud_DrawButtonPrompt(&dst[HUDXY(2, 22)], 0x24f2, kButtonPromptA);
   // DO text
   dst[HUDXY(x + 2, 21)] = 0x2482;
   dst[HUDXY(x + 3, 21)] = 0x2483;

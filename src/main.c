@@ -481,6 +481,7 @@ int main(int argc, char** argv) {
   launcher_config.options.show_fps = g_config.display_perf;
   launcher_config.options.show_fps_title = g_config.display_perf_title;
   launcher_config.options.weather_effects = g_config.weather_effects;
+  launcher_config.options.button_layout = g_config.button_layout;
   launcher_config.options.tile_renderer = g_config.tile_renderer;
 
   const bool original_autosave = g_config.autosave;
@@ -497,6 +498,7 @@ int main(int argc, char** argv) {
     launcher_config.options.show_fps = g_config.display_perf;
     launcher_config.options.show_fps_title = g_config.display_perf_title;
     launcher_config.options.weather_effects = g_config.weather_effects;
+    launcher_config.options.button_layout = g_config.button_layout;
     launcher_config.options.tile_renderer = g_config.tile_renderer;
     PspPlatform_Log("Opening launcher");
     LauncherOutcome launched = Launcher_Run(&launcher_config);
@@ -507,6 +509,7 @@ int main(int argc, char** argv) {
     g_config.display_perf = launched.options.show_fps;
     g_config.display_perf_title = launched.options.show_fps_title;
     g_config.weather_effects = launched.options.weather_effects;
+    g_config.button_layout = launched.options.button_layout;
     g_config.tile_renderer = launched.options.tile_renderer;
     if (!launched.start_game)
       break;

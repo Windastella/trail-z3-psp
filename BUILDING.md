@@ -89,16 +89,18 @@ The compiled executable remains at `build/psp/EBOOT.PBP`. The `pkg` target also 
 | PSP button | Game control |
 | --- | --- |
 | D-pad / Analog stick | Move |
-| Cross | B |
-| Circle | A |
-| Square | Y |
-| Triangle | X |
+| Cross | A |
+| Circle | B |
+| Square | X |
+| Triangle | Y |
 | L | L |
 | R | R |
 | Start | Start |
 | Select | Select |
 
 The gamepad bindings can be changed with the `[GamepadMap]` section of `zelda3.ini`.
+
+Choose **Options → Button Layout** to display Nintendo, Xbox, or PlayStation prompts in the game. To set a startup default, add `ButtonLayout = Nintendo`, `ButtonLayout = Xbox`, or `ButtonLayout = PlayStation` under `[Graphics]` in `zelda3.ini`.
 
 ## PSP notes
 

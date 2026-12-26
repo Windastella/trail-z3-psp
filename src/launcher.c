@@ -843,17 +843,20 @@ static void ToggleOption(LauncherCtx *ctx, int row) {
     ToggleTileRenderer(ctx);
   }
 #endif
+  else if (row == 3) {
+    ctx->options.button_layout = (ctx->options.button_layout + 1) % kButtonLayout_Count;
+  }
 }
 
 static int ScreenOptions(LauncherCtx *ctx, InputState *in) {
   int selected = 0;
-  const int count = 4;
+  const int count = 5;
   for (;;) {
     uint8 *px = NULL;
     int pitch = 0;
     if (FrameBegin(ctx, &px, &pitch)) {
       DrawHeader(ctx, px, pitch, "OPTIONS", "Launcher settings");
-      MenuEntry entries[4];
+      MenuEntry entries[5];
       memset(entries, 0, sizeof(entries));
       snprintf(entries[0].label, sizeof(entries[0].label), "FPS Counter");
       snprintf(entries[0].value, sizeof(entries[0].value), "%s", ctx->options.show_fps ? "On" : "Off");
@@ -862,14 +865,15 @@ static int ScreenOptions(LauncherCtx *ctx, InputState *in) {
       snprintf(entries[1].value, sizeof(entries[1].value), "%s", ctx->options.show_fps_title ? "On" : "Off");
       snprintf(entries[2].label, sizeof(entries[2].label), "Weather Effects");
       snprintf(entries[2].value, sizeof(entries[2].value), "%s", WeatherEffectsName(ctx->options.weather_effects));
-      snprintf(entries[3].label, sizeof(entries[3].label), "Back");
 #else
       snprintf(entries[1].label, sizeof(entries[1].label), "Weather Effects");
       snprintf(entries[1].value, sizeof(entries[1].value), "%s", WeatherEffectsName(ctx->options.weather_effects));
       snprintf(entries[2].label, sizeof(entries[2].label), "Tile Renderer");
       snprintf(entries[2].value, sizeof(entries[2].value), "%s", TileRendererName(ctx->options.tile_renderer));
-      snprintf(entries[3].label, sizeof(entries[3].label), "Back");
 #endif
+      snprintf(entries[3].label, sizeof(entries[3].label), "Button Layout");
+      snprintf(entries[3].value, sizeof(entries[3].value), "%s", ButtonLayoutName(ctx->options.button_layout));
+      snprintf(entries[4].label, sizeof(entries[4].label), "Back");
       DrawMenuList(ctx, px, pitch, entries, count, selected, 70, 22);
       const char *desc = NULL;
       if (selected == 0)
@@ -885,6 +889,8 @@ static int ScreenOptions(LauncherCtx *ctx, InputState *in) {
       else if (selected == 2)
         desc = "GU is fast; SDL uses software tile rendering.";
 #endif
+      else if (selected == 3)
+        desc = "In-game button prompt style.";
       if (desc != NULL)
         DrawTextCentered(ctx, px, pitch, 52, desc, kColDim, 1);
       DrawFooter(ctx, px, pitch, selected == count - 1 ? "Back" : "Toggle", "Back", NULL);

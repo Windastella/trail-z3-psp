@@ -44,6 +44,13 @@ enum {
 };
 
 enum {
+  kButtonLayout_Nintendo,
+  kButtonLayout_Xbox,
+  kButtonLayout_PlayStation,
+  kButtonLayout_Count,
+};
+
+enum {
   kTileRenderer_PspGu,
   kTileRenderer_Sdl,
 };
@@ -76,6 +83,7 @@ typedef struct Config {
   bool display_perf;
   bool display_perf_title;
   uint8 weather_effects;
+  uint8 button_layout;
   uint8 tile_renderer;
   uint8 enable_msu;
   bool resume_msu;
@@ -122,3 +130,13 @@ extern Config g_config;
 void ParseConfigFile(const char *filename);
 int FindCmdForSdlKey(SDL_Keycode code, SDL_Keymod mod);
 int FindCmdForGamepadButton(int button, uint32 modifiers);
+enum {
+  kButtonPromptA = kKeys_Controls + 6,
+  kButtonPromptB,
+  kButtonPromptX,
+  kButtonPromptY,
+  kButtonPromptL,
+  kButtonPromptR,
+};
+const uint8 *ButtonPromptRows(int command);
+const char *ButtonLayoutName(int layout);

@@ -195,6 +195,66 @@ int FindCmdForGamepadButton(int button, uint32 modifiers) {
   return 0;
 }
 
+static const char *const kButtonLayoutNames[kButtonLayout_Count] = {
+  "Nintendo", "Xbox", "PlayStation",
+};
+
+const char *ButtonLayoutName(int layout) {
+  return kButtonLayoutNames[layout];
+}
+
+const uint8 *ButtonPromptRows(int command) {
+  // Face glyphs are indexed by position: bottom, right, left, top.
+  static const uint8 kFaceRows[kButtonLayout_Count][4][8] = {
+    [kButtonLayout_Nintendo] = {
+      {0, 0x78, 0x44, 0x78, 0x44, 0x44, 0x78, 0}, // B
+      {0, 0x38, 0x44, 0x44, 0x7c, 0x44, 0x44, 0}, // A
+      {0, 0x44, 0x44, 0x28, 0x10, 0x10, 0x10, 0}, // Y
+      {0, 0x44, 0x44, 0x28, 0x28, 0x44, 0x44, 0}, // X
+    },
+    [kButtonLayout_Xbox] = {
+      {0, 0x38, 0x44, 0x44, 0x7c, 0x44, 0x44, 0}, // A
+      {0, 0x78, 0x44, 0x78, 0x44, 0x44, 0x78, 0}, // B
+      {0, 0x44, 0x44, 0x28, 0x28, 0x44, 0x44, 0}, // X
+      {0, 0x44, 0x44, 0x28, 0x10, 0x10, 0x10, 0}, // Y
+    },
+    [kButtonLayout_PlayStation] = {
+      {0, 0x42, 0x24, 0x18, 0x18, 0x24, 0x42, 0}, // Cross
+      {0x18, 0x24, 0x42, 0x42, 0x42, 0x42, 0x24, 0x18}, // Circle
+      {0, 0x7e, 0x42, 0x42, 0x42, 0x42, 0x7e, 0}, // Square
+      {0, 0x18, 0x24, 0x24, 0x42, 0x42, 0x7e, 0}, // Triangle
+    },
+  };
+#ifdef PSP
+  static const uint8 kFaceButtons[] = {kGamepadBtn_B, kGamepadBtn_A, kGamepadBtn_Y, kGamepadBtn_X};
+#else
+  static const uint8 kFaceButtons[] = {kGamepadBtn_A, kGamepadBtn_B, kGamepadBtn_X, kGamepadBtn_Y};
+#endif
+  for (int position = 0; position < countof(kFaceButtons); position++) {
+    int button = kFaceButtons[position];
+    if (FindCmdForGamepadButton(button, 1u << button) == command)
+      return kFaceRows[g_config.button_layout][position];
+  }
+
+  static const uint8 kRows[kGamepadBtn_Count][8] = {
+    [kGamepadBtn_L1]        = {0x00, 0x20, 0x20, 0x20, 0x20, 0x20, 0x3c, 0x00}, // L
+    [kGamepadBtn_R1]        = {0x00, 0x38, 0x24, 0x24, 0x38, 0x28, 0x24, 0x00}, // R
+    [kGamepadBtn_DpadUp]    = {0x00, 0x10, 0x38, 0x54, 0x10, 0x10, 0x10, 0x00},
+    [kGamepadBtn_DpadDown]  = {0x00, 0x10, 0x10, 0x10, 0x54, 0x38, 0x10, 0x00},
+    [kGamepadBtn_DpadLeft]  = {0x00, 0x10, 0x20, 0x7e, 0x20, 0x10, 0x00, 0x00},
+    [kGamepadBtn_DpadRight] = {0x00, 0x08, 0x04, 0x7e, 0x04, 0x08, 0x00, 0x00},
+    [kGamepadBtn_Start]     = {0x00, 0xee, 0x88, 0xe8, 0x28, 0xe8, 0x00, 0x00}, // ST
+    [kGamepadBtn_Back]      = {0x00, 0xee, 0x88, 0xee, 0x28, 0xee, 0x00, 0x00}, // SE
+  };
+  static const uint8 kUnbound[8] = {0, 0, 0, 0x3c, 0, 0, 0, 0};
+  for (int button = 0; button < kGamepadBtn_Count; button++) {
+    const uint8 *rows = kRows[button];
+    if ((rows[0] | rows[1]) && FindCmdForGamepadButton(button, 1u << button) == command)
+      return rows;
+  }
+  return kUnbound;
+}
+
 static int ParseGamepadButtonName(const char **value) {
   const char *s = *value;
   // Longest substring first
@@ -372,6 +432,14 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
     } else if (StringEqualsNoCase(key, "Shader")) {
       g_config.shader = *value ? value : NULL;
       return true;
+    } else if (StringEqualsNoCase(key, "ButtonLayout")) {
+      for (int layout = 0; layout < kButtonLayout_Count; layout++) {
+        if (StringEqualsNoCase(value, ButtonLayoutName(layout))) {
+          g_config.button_layout = layout;
+          return true;
+        }
+      }
+      return false;
     } else if (StringEqualsNoCase(key, "TileRenderer")) {
       g_config.tile_renderer = StringEqualsNoCase(value, "SDL") ? kTileRenderer_Sdl :
                                                              kTileRenderer_PspGu;
@@ -535,6 +603,11 @@ void ParseConfigFile(const char *filename) {
   // Start with reduced weather so the opening storm avoids lightning spikes
   // unless the config explicitly selects Full.
   g_config.weather_effects = kWeatherEffects_Reduced;
+#ifdef PSP
+  g_config.button_layout = kButtonLayout_PlayStation;
+#else
+  g_config.button_layout = kButtonLayout_Nintendo;
+#endif
 
   if (filename != NULL || !ParseOneConfigFile("zelda3.user.ini", 0)) {
     if (filename == NULL)

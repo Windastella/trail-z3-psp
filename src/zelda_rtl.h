@@ -28,6 +28,7 @@ typedef struct ZeldaEnv {
   MemBlk dialogue_font_blk;
   uint8 dialogue_flags;
 } ZeldaEnv;
+enum { kDialogueFlag_NoButtonGlyphs = 4 };
 extern ZeldaEnv g_zenv;
 extern int frame_ctr_dbg;
 

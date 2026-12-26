@@ -9,6 +9,7 @@ typedef struct LauncherOptions {
   bool show_fps;
   bool show_fps_title;
   uint8 weather_effects;
+  uint8 button_layout;
   uint8 tile_renderer;
 } LauncherOptions;
 

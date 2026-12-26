@@ -16,6 +16,7 @@
 #include "attract.h"
 #include "nmi.h"
 #include "assets.h"
+#include "config.h"
 
 static void WorldMap_AddSprite(int spr, uint8 big, uint8 flags, uint8 ch, uint16 x, uint16 y);
 static bool WorldMap_CalculateOamCoordinates(Point16U *pt);
@@ -2520,12 +2521,23 @@ void VWF_RenderSingle(int c) {  // 8ecab8
   uint8 width = FindIndexInMemblk(g_zenv.dialogue_font_blk, 1).ptr[c];
   assert(width <= 8);
 
+  uint16 r10 = (c & 0x70) * 2 + (c & 0xf);
+  const Unaligned16 *src2 = (const Unaligned16 *)(kFontData + r10 * 16);
+  const Unaligned16 *src3 = (const Unaligned16 *)(kFontData + (r10 + 16) * 16);
+  // These codes are dedicated button icons, separate from the letters ABXY.
+  Unaligned16 prompt[16] = {0};
+  if (!(g_zenv.dialogue_flags & kDialogueFlag_NoButtonGlyphs) && c >= 0x5b && c <= 0x5e) {
+    const uint8 *rows = ButtonPromptRows(kButtonPromptA + c - 0x5b);
+    for (int row = 0; row < 8; row++)
+      prompt[4 + row] = rows[row] * 0x101;
+    src2 = prompt;
+    src3 = prompt + 8;
+    width = 8;
+  }
   int i = vwf_var1++;
   uint8 arrval = vwf_arr[i];
   vwf_arr[i + 1] = arrval + width;
-  uint16 r10 = (c & 0x70) * 2 + (c & 0xf);
   uint16 r0 = arrval * 2;
-  const Unaligned16 *src2 = (Unaligned16*)(kFontData + r10 * 16);
   uint8 *mbuf = (uint8 *)messaging_buf;
   for (int i = 0; i != 16; i += 2) {
     uint16 r4 = *src2++;
@@ -2550,7 +2562,6 @@ void VWF_RenderSingle(int c) {  // 8ecab8
       WORD(mbuf[x + 0]) = r4;
   }
   uint16 r8 = vwf_line_ptr + 0x150;
-  const Unaligned16 *src3 = (Unaligned16*)(kFontData + (r10 + 16) * 16);
   for (int i = 0; i != 16; i += 2) {
     uint16 r4 = *src3++;
     int y = r8 + r0;
