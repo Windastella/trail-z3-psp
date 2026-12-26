@@ -4,7 +4,7 @@
 
 TRAIL is a fork of [snesrev/zelda3](https://github.com/snesrev/zelda3), the C reimplementation of *The Legend of Zelda: A Link to the Past*. This fork aims to bring the game to PlayStation Portable and add two-player local co-op over PSP Ad Hoc.
 
-**Current status** — Linux and PSP build targets are supported. The PSP build packages the game as `EBOOT.PBP` with PSP controls, display, audio, offline saves, and the controller-driven connection launcher (Single Player, Host Game, Join Game, and Options). Two-player Ad Hoc gameplay is experimental.
+**Public beta** — Linux and PSP build targets are supported. The PSP build packages the game as `EBOOT.PBP` with PSP controls, display, audio, offline saves, and the controller-driven connection launcher (Single Player, Host Game, Join Game, and Options). Two-player Ad Hoc gameplay is experimental.
 
 ## Known issues
 
