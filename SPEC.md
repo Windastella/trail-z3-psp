@@ -1,6 +1,6 @@
 # TRAIL specification
 
-PSP is the release platform. TRAIL supports offline single-player and targets PPSSPP for multiplayer using the PSP build. Original PSP Ad Hoc remains experimental. The Linux build supports development, testing, and asset extraction.
+PSP is the release platform. TRAIL supports offline single-player and targets PPSSPP for multiplayer using the PSP build. Original PSP Ad Hoc remains experimental. The Linux build supports development, testing, and asset extraction. The port prioritizes PSP frame rate over pixel-accurate SNES emulation; scenes drawn natively by the PSP graphics engine may intentionally differ from the software reference (see [PSP_TILE_RENDERER_SPEC.md](PSP_TILE_RENDERER_SPEC.md)).
 
 Native Android builds, ISO packages, internet matchmaking, larger groups, and independent exploration of separate areas are outside the release scope. PSP release ZIPs contain an `EBOOT.PBP`, configuration, installation instructions, an empty `roms/` folder, and a desktop-only asset converter under `PSP/GAME/TRAIL/tools/`. Players supply their game data separately.
 
@@ -57,7 +57,7 @@ Use chapter 10 frame 10800 (Mode 7 map), chapter 6 frame 73920 (sprite-heavy roo
 
 ### Current rendering path
 
-The PSP gameplay renderer draws Mode 1 tile layers and sprite slivers directly with the Graphics Engine from live PPU VRAM, CGRAM, OAM, and scanline state. Persistent T8 background and sprite atlases are validated against source tiles, and per-layer CLUTs bake brightness and fixed-color math into palette uploads. Mode 7, mosaic, windows, color-window clipping, and color-math spans with a rendered subscreen are composited by the shared reference line renderer into a bounded 512x256 software strip texture and drawn as contiguous quads. The CPU still traverses scanlines once for IRQ, HDMA, and palette/tile preparation, and the PSP build requests a 333 MHz CPU clock, which can increase battery use. Recheck output against the reference replay when changing those paths.
+The PSP gameplay renderer draws Mode 1 tile layers and sprite slivers directly with the Graphics Engine from live PPU VRAM, CGRAM, OAM, and scanline state. Persistent T8 background and sprite atlases are validated against source tiles, and per-layer CLUTs bake brightness and fixed-color math into palette uploads. Mode 7, mosaic, windows, color-window clipping, and color-math spans with a rendered subscreen are composited by the shared reference line renderer into a bounded 512x256 software strip texture and drawn as contiguous quads. The CPU still traverses scanlines once for IRQ, HDMA, and palette/tile preparation, and the PSP build requests a 333 MHz CPU clock, which can increase battery use. Recheck output against the reference replay when changing those paths. The port does not target pixel-accurate SNES output: tile layers, sprites, and additive BG1 subscreen overlays (rain, forest, mist) draw natively through the GE, and approved differences are recorded in [PSP_TILE_RENDERER_SPEC.md](PSP_TILE_RENDERER_SPEC.md).
 
 ### Optimization priorities
 
@@ -116,8 +116,8 @@ The current `LoadAssets()` exits on failure before SDL startup. Split validation
 
 1. Show connection progress and allow cancellation throughout discovery and setup. Reject a second guest or incompatible protocol version with a clear message.
 2. The host plays while advertising. The guest selects **Ready**. When the host is in a controllable area, queue the join through menus, cutscenes, and room transitions; then pause briefly and send the guest a snapshot of the live game state. The snapshot includes the current room, world state, and shared progress, not just saved SRAM.
-3. Once the guest confirms it loaded the snapshot, spawn Player 2 beside the host and start the synchronized input exchange at the agreed tick. Use a fresh game ID for each join so delayed packets from a previous connection are ignored. If the join fails, resume the host's solo game from the same point.
-4. If Player 2 leaves, times out, or disagrees on state, finish at the last completed host tick, clear Player 2's input and sprites, return control of any guest-owned menu to the host, continue solo, and reopen the slot. Send the guest back to the launcher; rejoining uses a fresh snapshot of the host's current game.
+3. Once the guest confirms it loaded the snapshot, spawn Player 2 beside the host and start the host-authoritative stream: the guest sends input upstream and the host streams the frame state downstream. Use a fresh game ID for each join so delayed packets from a previous connection are ignored. If the join fails, resume the host's solo game from the same point.
+4. If Player 2 leaves or times out, clear Player 2's input and sprites, return control of any guest-owned menu to the host, continue solo, and reopen the slot. Send the guest back to the launcher; rejoining uses a fresh snapshot of the host's current game. There is no desync failure mode because the guest does not simulate the world.
 
 ### UI integration
 
@@ -130,24 +130,25 @@ Use a small C menu with SDL2 input and bitmap text. The existing game already po
 
 ## Local co-op
 
-One PSP hosts a game and starts in the game immediately. A second PSP discovers and joins it over PSP Ad Hoc without an access point at a safe point in the host's current game. Each player controls their own character. Both systems must show the same active area, both characters, and the same shared world changes. The host confirms shared state and resolves competing transitions. Player 2 can leave and rejoin while the host keeps the current game and progress.
+One PSP hosts a game and starts in the game immediately. A second PSP discovers and joins it over PSP Ad Hoc without an access point at a safe point in the host's current game. Each player controls their own character. Both systems must show the same active area, both characters, and the same shared world changes. The host is authoritative for the shared camera/viewport and for area transitions, which keeps co-op consistent and avoids transition bugs. Player 2 can leave and rejoin while the host keeps the current game and progress.
 
 ### Progress and equipment
 
 - Both devices use the host's SRAM and file selection. Only the host writes progress to disk. A guest never imports their own progression, writes the host's save to their device, or changes their local save.
 - Acquisitions, permanent upgrades, health, magic, and consumables belong to the party. Each player independently selects tools, bottle slots, and optional button assignments from the shared inventory. Local HUDs show their own selected tool. Changing rooms preserves the selections.
-- Normal gameplay uses synchronized input ticks. The guest requests each tick with its input. The host sends its input and confirms the prior party state. Retransmissions reuse the same sequence and reply. The next request acknowledges the previous step. Both simulations evaluate the same host-first control order. A timeout or disagreement ends the guest session; the host finishes at its last completed tick, continues solo, and reopens the slot.
-- Each player has an independent camera viewport, and each system renders its local player's viewport. One inventory screen is shared; the player who opens it controls that screen. The host handles file selection and story prompts. Full campaign coverage remains a test goal.
+- The guest is a render-only client. It sends its input upstream and renders the state the host streams; it does not simulate the world. The host simulates both players, resolves guest movement, and streams per-frame camera, background PPU configuration, player poses, dynamic background patches, and room context. The guest rebuilds the current room's background locally from its own copy of the game data and draws the two player sprites plus streamed sprites. Each state frame is self-contained, so a dropped packet is repaired by the next frame without a lockstep resync or divergence check. A timeout ends the guest session; the host continues solo and reopens the slot.
+- The host owns the single shared camera/viewport; both systems render the host's viewport. The guest cannot start room, layer, or screen transitions and follows the host instead. One inventory screen is shared; the player who opens it controls that screen. The host handles file selection and story prompts. Full campaign coverage remains a test goal.
 
 ## Area transitions
 
 A transition is any event that moves play to a different room, screen, map, or world. Examples include doors, stairs, overworld boundaries, warps, and scripted transfers. Ordinary camera movement within an area does not count.
 
-1. **Request.** Either player can trigger a transition without waiting for the other player to reach the exit. Record the current area instance, shared simulation tick, initiating player, and exit or scripted destination.
-2. **Choose once.** The host validates requests against the current area and game state. Process shared ticks in order, accounting for both players' inputs before committing a tick. The earliest valid trigger wins regardless of packet arrival order. If both trigger on the same tick and no finer ordering exists, choose the host's request.
-3. **Commit.** The host sends both systems one decision with a unique transition ID, initiator, destination, and arrival position. Lock further transitions while loading. Discard losing requests and ignore duplicates or delayed requests from the previous area instance, even if the party later returns there.
-4. **Spawn together.** Apply the winning exit's normal arrival rules to the initiator. Place the other player at exactly the same destination coordinates and floor as the initiator, regardless of where the other player was. Allow initial overlap so both can move away.
-5. **Resume.** Both systems acknowledge the same transition and resume play once both are ready. Require a fresh trigger before accepting another transition. If the connection drops while loading, send the guest back to the launcher and let the host continue solo with the slot reopened instead of waiting indefinitely.
+1. **Host initiative.** Only the host's player can start an area transition. The guest's triggers are refused and the guest player is held at the boundary instead. Host-controlled transitions provide the most consistent co-op gameplay: both players always share the host's room, layer, and timing instead of competing over exits.
+2. **Commit.** The host applies the transition through the normal game rules, including the destination, arrival position, and loading handoff, and locks further transitions while loading. Duplicate or delayed requests from the previous area are ignored.
+3. **Spawn together.** Apply the winning exit's normal arrival rules to the host. Place the guest at the same destination coordinates and floor as the host, regardless of where the guest was. Allow initial overlap so both can move away.
+4. **Resume.** Both systems resume play in the destination area; the guest follows the host's transition through the same arrival path. Require a fresh host trigger before accepting another transition. If the connection drops while loading, send the guest back to the launcher and let the host continue solo with the slot reopened instead of waiting indefinitely.
+
+Item warps (Magic Mirror, flute) and scripted cutscenes still use a legacy follow-the-guest path pending migration to host control (see [COOP_HOST_AUTHORITY.md](COOP_HOST_AUTHORITY.md)).
 
 ## Acceptance tests
 
@@ -173,12 +174,13 @@ Exercise launcher states on Linux with simulated peers. Verify the multiplayer o
 | Mid-game join | The host starts solo. The guest joins during play from a live snapshot and both enter the same state. If the join fails, the host resumes solo from the same point. |
 | Connection failure | Simulate a timeout or incompatible peer. Verify the error, retry, and return to offline play. |
 | Save ownership and loadouts | Start with different local saves. Select the host’s file. Equip a bow and a boomerang independently, change areas, and verify both selections persist. Check that the guest save is unchanged after leaving. |
-| Packet loss | Drop a snapshot chunk and an input response, then duplicate a request. Both peers must resume on the same tick without applying an input twice. |
+| Packet loss | Drop a snapshot chunk and a state frame, then duplicate an input. The join retries the snapshot; the next self-contained state frame repairs the gap, and no input is applied twice. |
 | Ad Hoc session | The guest finds and joins the host without a router. Both players can move independently and see each other. |
-| Guest enters stairs while host is across the room | Both arrive at the guest's stair landing on the same floor and coordinates. |
+| Opposite movement on one screen | Both systems render the host's camera and viewport; the guest remains on the host's screen and cannot pull the camera away. |
+| Guest holds toward stairs or a door while host is across the room | The guest is held at the boundary and does not change room or layer; the host stays in the current room. |
 | Host crosses a screen boundary while guest stays behind | Both arrive together at the host's entry point. |
-| Guest triggers first and host selects a different exit on the next tick | The guest's exit wins even if the host's input is available first. Only one transfer occurs. |
-| Both choose different exits on an unresolved same-tick tie | The host's exit wins once. Both spawn at the host's arrival point. |
-| Invalid exit followed by a valid warp | The valid warp moves both players. |
-| Duplicate request during loading or delayed request after arrival | No second transfer occurs. A fresh transition works after both players resume. |
-| Peer disconnects during loading | The host continues solo from the last completed tick and reopens the slot; the guest returns to the launcher. |
+| Guest holds toward an exit while host takes a different exit | The host's exit wins once; both arrive at the host's destination. |
+| Host and guest reach different exits on the same tick | Only the host's transition occurs; both spawn at the host's arrival point. |
+| Guest attempts an invalid exit, then host uses a valid warp | The host's valid warp moves both players. |
+| Duplicate input during loading or delayed transition packet after arrival | No second transfer occurs. A fresh host transition works after both players resume. |
+| Peer disconnects during loading | The host continues solo and reopens the slot; the guest returns to the launcher. |

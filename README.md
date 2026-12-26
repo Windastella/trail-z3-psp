@@ -4,6 +4,8 @@
 
 TRAIL brings the [snesrev/zelda3](https://github.com/snesrev/zelda3) reimplementation of *The Legend of Zelda: A Link to the Past* to PSP, with widescreen solo play and experimental two-player Ad Hoc co-op.
 
+TRAIL prioritizes PSP gameplay speed over pixel-accurate SNES emulation: tile layers, sprites, and compatible overlays are drawn natively by the PSP graphics engine, and some effects deliberately differ from the software reference.
+
 **Public beta.** Play solo on PSP or in PPSSPP. Use PPSSPP for multiplayer. [TRAIL 0.5.0 Beta release notes](RELEASE_NOTES.md)
 
 ## Install and play
@@ -22,7 +24,7 @@ Use the D-pad or analog stick to move. The default face-button mapping is **× A
 
 1. Run the same TRAIL build and game data in PPSSPP on both devices. Enable Ad Hoc networking, then select **Host Game** on the instance whose save you want to use. The host can start playing immediately.
 2. On the second instance, choose **Join Game**, select the host, and choose **Ready**. Player 2 joins at the next safe point. The host controls file selection and shared story prompts.
-3. The pale marker identifies the host and the green marker identifies the guest. Each player has their own camera. Either player can lead an area transition, and both arrive at the initiator’s position. The host gets priority when the game cannot determine who went first.
+3. The pale marker identifies the host and the green marker identifies the guest. The host controls the shared camera and area transitions: both players render the host’s viewport, only the host can start room, layer, or screen transitions, and the guest follows with the host. Keeping the host in control provides the most consistent co-op gameplay and avoids the bugs caused by competing cameras or exits.
 4. Press **Start** to choose your equipment. Use unassigned **L/R** buttons to cycle items. Each player’s HUD shows their own selection.
 
 The host owns the save, story progression, upgrades, and unlocked items. The party shares health, magic, and consumables. Guests keep their equipment selections for the session, and their local save stays untouched.
@@ -39,9 +41,11 @@ If Player 2 leaves or loses connection, the host continues solo and reopens the 
 - The opening outdoor rain scene runs slowly on PSP. Later areas tested so far appear to run well. A full playthrough is still pending.
 - In testing on original PSP hardware, co-op ran at about 20% lower FPS than solo play. Original PSP Ad Hoc remains experimental. PPSSPP co-op has been tested through the opening house exit.
 - Full-campaign co-op and compatibility across PSP models are still unverified. Some scripted interactions, enemy targeting, and puzzles still focus on the host.
+- A few guest-initiated item warps (Magic Mirror, flute) and scripted cutscenes still use the legacy follow-the-guest path until they are moved to host control.
 
 ## Project scope
 
+- **PSP-native rendering, not emulation accuracy.** The port targets PSP frame rate rather than pixel- or cycle-accurate SNES output. Tile layers, sprites, and compatible effects (including additive rain, forest, and mist overlays) are drawn natively by the PSP graphics engine; intentional differences from the reference renderer are recorded in [PSP_TILE_RENDERER_SPEC.md](PSP_TILE_RENDERER_SPEC.md).
 - **PSP releases.** TRAIL ships as a PSP homebrew `EBOOT.PBP`. The Linux build supports development, testing, and asset extraction. The package includes a desktop-only converter in `PSP/GAME/TRAIL/tools/` (`extract_assets.sh` for Linux/macOS, `extract_assets.bat` for Windows); it creates `zelda3_assets.dat` on a computer and does not run on the PSP.
 - **PPSSPP for multiplayer.** On Android, run the PSP build in PPSSPP. A native Android port is outside the project scope.
 - **Game data supplied separately.** ISO releases are outside scope because packaging an ISO for TRAIL would bundle the required game data.

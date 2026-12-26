@@ -7,6 +7,14 @@ current code (`src/coop.c`, `src/coop_net.c`, `src/zelda_rtl.c`, `src/main.c`,
 describe two independent simulations, per-player viewports, a shared inventory
 screen, and competing transitions.
 
+The host owns the single shared camera/viewport and starts every room, layer,
+and screen transition. That is the core consistency rule: both peers render one
+camera and only the host moves the party between areas, so competing cameras or
+exits cannot desync the party or trigger inconsistent transition bugs. The
+guest is held at the boundary when it tries to leave. SPEC.md now documents this
+model, and phases through 1f below are implemented on
+`feat/coop-host-authority-state`.
+
 ## 1. Target model
 
 | Concern | Host | Guest |
@@ -343,14 +351,25 @@ up automatically by the wildcard build (`Makefile:2`).
 
 ## 10. SPEC.md updates
 
-- Rewrite "Local co-op" (lines 131-150): host-authoritative; single host
-  viewport; guest clamped to the viewport edge (acts as wall); guest never
-  initiates transitions or cutscenes; guest menu (map + inventory) is private
-  and non-interrupting; guest does not simulate; guest follows host transitions.
-- Update the co-op test matrix (lines 178-184) that assumes guest-initiated /
-  competing transitions and per-player viewports.
-- Keep join/snapshot rules (lines 118-120); adjust "synchronized input ticks" /
-  "disagreement" wording to the new authoritative stream.
+**Done.** SPEC.md now documents the host-authoritative model:
+
+- "Local co-op" describes the render-only guest, the host's single shared
+  camera/viewport, and host-controlled transitions.
+- "Area transitions" is host-only: the guest's triggers are refused, the guest
+  follows the host, and the host applies the exit rules.
+- "Lobby and handoff" and the co-op test matrix match the self-contained host
+  state stream instead of the lockstep exchange, competing transitions, or
+  per-player viewports.
+- Join/snapshot rules remain; "synchronized input ticks" / "disagreement"
+  wording is replaced by the authoritative stream and the absence of a desync
+  failure mode.
+- Item warps (Magic Mirror, flute) and scripted cutscenes are noted as still on
+  the legacy follow-the-guest path until they move to host control.
+
+**Still open from the plan:** the guest menu (map + inventory) is not yet
+private/non-interrupting (§6), and the host viewport clamp (§5) still needs the
+final movement-resolver pass, though the guest is already render-clipped to the
+host viewport and cannot start transitions.
 
 ## 11. Phasing (each phase keeps the build green; testable)
 
@@ -431,10 +450,14 @@ up automatically by the wildcard build (`Makefile:2`).
   - **Deferred:** per-frame sprite-CHR updates (`NMI_UpdateObjChar*`, animated
     boss/beam tiles) are not streamed yet; enemy tiles come from the room's
     `InitializeTilesets()`.
-- **Phase 1f — host-only transitions.**
-  - **Done:** only the host's player changes rooms/layers. While the guest is
-    simulated (`Coop_GuestTransitionsBlocked()`), the guest's transition
-    triggers are refused and the guest player is held at the boundary instead
+- **Phase 1f — host-only transitions + shared host camera.**
+  - **Done:** the host owns the single shared camera/viewport — both peers
+    render the host's camera — and only the host's player changes rooms/layers.
+    Host-controlled camera and transitions provide the most consistent co-op
+    gameplay and avoid the inconsistent bugs caused by competing views/exits.
+    While the guest is simulated (`Coop_GuestTransitionsBlocked()`), the
+    guest's transition triggers are refused and the guest player is held at the
+    boundary instead
     (`Link_RejectGuestTransition`): doorway crossings (`HandleDoorTransitions`),
     in-room stairs, ledge drops and deep-water layer changes
     (`Dungeon_HandleLayerChange`), pit falls (`LinkState_Pits`), the hookshot

@@ -2,6 +2,8 @@
 
 Replace the PSP gameplay path that rasterizes a complete software frame with a renderer that draws from live tile, palette, sprite, and raster data. The PSP graphics engine (GE) draws ordinary tile scenes directly to the backbuffer. The renderer must cover the full game, including scenes that require exact software compositing for specific regions.
 
+This port prioritizes PSP gameplay frame rate over pixel-accurate SNES emulation. The GE may draw tile layers, sprites, and compatible effects natively even where the result differs slightly from the software reference; intentional differences are recorded in this document.
+
 The visible output remains a **424×240 viewport centered at 1:1 integer scale on the 480×272 display**. Preserve existing widescreen culling and visual fixes, sprite limits, the launcher, input sampling, save and replay formats, and multiplayer simulation and packet behavior. Desktop builds continue to use their existing renderer.
 
 ## Frame data and ownership
@@ -50,7 +52,7 @@ other color-math shape keeps the exact software compositor.
 
 ## Acceptance
 
-- Compare rendered pixels against the existing 16-bit PSP renderer using identical input and frame state. Compare game-visible PPU, DMA, and IRQ state after presentation and verify save, replay, and co-op synchronization. Any intentional visual difference requires explicit approval.
+- Compare rendered pixels against the existing 16-bit PSP renderer using identical input and frame state. Compare game-visible PPU, DMA, and IRQ state after presentation and verify save, replay, and co-op synchronization. Any intentional visual difference requires explicit approval and must be recorded in this document.
 - Run the bundled reference replays and verify the scene matrix includes the opening storm and dry overworld, light and dark dungeons, room transitions, Mode 7 scenes, menus and dialogue, bosses, credits, and co-op overlap or occlusion. Use targeted captures for effects that the replays do not exercise.
 - Build the EBOOT, smoke-test in PPSSPP, and measure on physical PSP hardware using the [performance protocol](SPEC.md#reproduce-and-measure). Compare runs with the same clock, viewport, audio, saves, and inputs. Report update and presentation rates, median and 95th-percentile frame intervals, and worst one-second windows. Keep gameplay presentation timing as a single measurement.
 - Demonstrate improved sustained outdoor frame time and fewer outdoor stalls compared with the existing renderer, including co-op. Check expensive indoor and special-effect scenes for regressions. The existing 60 FPS gameplay target remains the target, with emulator and hardware results reported separately.
