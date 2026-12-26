@@ -1,6 +1,6 @@
 {
   "name": "zelda3-psp",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "private": true,
   "description": "PSP port of the Zelda3 (A Link to the Past) C reimplementation, with a Linux reference build.",
   "license": "MIT",
