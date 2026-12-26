@@ -600,6 +600,7 @@ static bool ParseOneConfigFile(const char *filename, int depth) {
 
 void ParseConfigFile(const char *filename) {
   g_config.msuvolume = 100;  // default msu volume, 100%
+  g_config.features0 |= kFeatures0_SkipIntroOnKeypress;
   // Start with reduced weather so the opening storm avoids lightning spikes
   // unless the config explicitly selects Full.
   g_config.weather_effects = kWeatherEffects_Reduced;

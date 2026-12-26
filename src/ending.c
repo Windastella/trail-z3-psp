@@ -503,10 +503,15 @@ void Polyhedral_InitializeThread() {  // 89f7de
   memcpy(&g_ram[0x1f32], kPolyThreadInit, 13);
 }
 
+bool IntroSkipPressed(void) {
+  return (filtered_joypad_H & (kJoypadH_Start | kJoypadH_B | kJoypadH_Y)) ||
+         (filtered_joypad_L & (kJoypadL_A | kJoypadL_X));
+}
+
 void Module00_Intro() {  // 8cc120
   uint8 skip_at = enhanced_features0 & kFeatures0_SkipIntroOnKeypress ? 4 : 8;
 
-  if (submodule_index >= skip_at && ((filtered_joypad_L & 0xc0 | filtered_joypad_H) & 0xd0)) {
+  if (submodule_index >= skip_at && IntroSkipPressed()) {
     FadeMusicAndResetSRAMMirror();
     return;
   }
@@ -610,7 +615,7 @@ void Intro_FadeInBg() {  // 8cc284
     if (frame_counter & 1)
       Palette_FadeIntro2();
   } else {
-    if ((filtered_joypad_L & 0xc0 | filtered_joypad_H) & 0xd0)
+    if (IntroSkipPressed())
       FadeMusicAndResetSRAMMirror();
     else {
       if (!--subsubmodule_index)

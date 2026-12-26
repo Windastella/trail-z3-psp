@@ -18,6 +18,7 @@ void Module18_GanonEmerges();
 void Module19_TriforceRoom();
 void Intro_InitializeBackgroundSettings();
 void Polyhedral_InitializeThread();
+bool IntroSkipPressed(void);
 void Module00_Intro();
 void Intro_Init();
 void Intro_Init_Continue();

@@ -371,7 +371,7 @@ void Dungeon_SaveAndLoadLoadAllPalettes(uint8 a, uint8 k) {  // 82c546
 
 void Module14_Attract() {  // 8cedad
   uint8 st = attract_state;
-  if (INIDISP_copy && INIDISP_copy != 128 && st && st != 2 && st != 6 && filtered_joypad_H & 0x90)
+  if (IntroSkipPressed())
     attract_state = st = 9;
 
   switch (st) {
@@ -938,7 +938,11 @@ void AttractDramatize_AgahnimAltar() {  // 8cf423
 }
 
 void Attract_SkipToFileSelect() {  // 8cf700
-  if (--INIDISP_copy)
+  intro_did_run_step = 0;
+  is_nmi_thread_active = 0;
+  nmi_flag_update_polyhedral = 0;
+  // During a scene transition the screen can already be dark or force-blanked.
+  if (!(INIDISP_copy & 0x80) && INIDISP_copy && --INIDISP_copy)
     return;
   EnableForceBlank();
   zelda_ppu_write(BG1SC, 0x13);
