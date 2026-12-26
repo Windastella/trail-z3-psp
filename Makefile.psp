@@ -42,6 +42,29 @@ PSP_GAME_DIR := PSP/GAME/TRAIL
 INSTALL_DIR := output/$(PSP_GAME_DIR)
 PSP_EBOOT_TITLE := TRAIL
 
+# Desktop helper staged inside the game folder so users can convert their own
+# ROM on a computer. Only tracked extractor sources and the helper scripts are
+# copied; generated game data in assets/ is never packaged.
+EXTRACTOR_FILES := \
+    assets/compile_music.py \
+    assets/compile_resources.py \
+    assets/decode_music.py \
+    assets/extract_music.py \
+    assets/extract_resources.py \
+    assets/palette_usage.bin \
+    assets/restool.py \
+    assets/sprite_sheet_info.py \
+    assets/sprite_sheets.py \
+    assets/tables.py \
+    assets/text_compression.py \
+    assets/util.py
+HELPER_FILES := \
+    tools/extract_assets.py \
+    tools/extract_assets.sh \
+    tools/extract_assets.bat \
+    tools/README.txt
+HELPER_DIR := $(INSTALL_DIR)/tools
+
 
 
 # OpenGL/desktop shader sources cannot be used on PSP (the SDL renderer is used).
@@ -71,17 +94,28 @@ LIBS := -lSDL2main -lSDL2 -lpspdebug -lGL -lm \
 
 .PHONY: all pkg clean
 
-all: $(EBOOT) INSTALL.txt zelda3.ini
+all: $(EBOOT) INSTALL.txt zelda3.ini LICENSE.txt
 	@mkdir -p $(INSTALL_DIR)
-	@cp INSTALL.txt output/
+	@cp INSTALL.txt LICENSE.txt output/
 	@cp $(EBOOT) zelda3.ini $(INSTALL_DIR)/
 	@set -e; for file in zelda3_assets.dat zelda3_assets.bps; do \
 	  if [ -f "$$file" ]; then cp "$$file" $(INSTALL_DIR)/; \
 	  else $(RM) "$(INSTALL_DIR)/$$file"; fi; \
 	done
+	@rm -rf $(HELPER_DIR)
+	@mkdir -p $(HELPER_DIR)/assets/sprites $(HELPER_DIR)/other $(INSTALL_DIR)/roms
+	@cp $(HELPER_FILES) $(HELPER_DIR)/
+	@cp $(EXTRACTOR_FILES) $(HELPER_DIR)/assets/
+	@cp other/3x5_font.png $(HELPER_DIR)/other/
+	@cp LICENSE.txt $(HELPER_DIR)/
 	# Start fresh so stale archive entries cannot include local game data.
+	# The roms folder is added as an empty directory entry only, so a ROM
+	# dropped there cannot end up in the release ZIP.
 	@cd output && $(RM) TRAIL.tmp.zip && \
-	  zip -q TRAIL.tmp.zip INSTALL.txt $(PSP_GAME_DIR)/EBOOT.PBP $(PSP_GAME_DIR)/zelda3.ini && \
+	  zip -q TRAIL.tmp.zip INSTALL.txt LICENSE.txt \
+	    $(PSP_GAME_DIR)/EBOOT.PBP $(PSP_GAME_DIR)/zelda3.ini \
+	    $(PSP_GAME_DIR)/roms/ && \
+	  zip -q -r TRAIL.tmp.zip $(PSP_GAME_DIR)/tools && \
 	  mv TRAIL.tmp.zip TRAIL-v$(APP_VERSION).zip
 	@echo "Created output/TRAIL-v$(APP_VERSION).zip without game data."
 
@@ -115,9 +149,14 @@ $(BUILD_DIR):
 
 # Keep PPSSPP saves separate from the Memory Stick package.
 pkg: all
-	@mkdir -p $(APP_DIR)
+	@rm -rf $(APP_DIR)/tools
+	@mkdir -p $(APP_DIR)/tools/assets/sprites $(APP_DIR)/tools/other $(APP_DIR)/roms
 	@cp $(EBOOT) $(APP_DIR)/EBOOT.PBP
 	@cp zelda3.ini $(APP_DIR)/zelda3.ini
+	@cp $(HELPER_FILES) $(APP_DIR)/tools/
+	@cp $(EXTRACTOR_FILES) $(APP_DIR)/tools/assets/
+	@cp other/3x5_font.png $(APP_DIR)/tools/other/
+	@cp LICENSE.txt $(APP_DIR)/tools/
 	@if [ -f zelda3_assets.dat ]; then \
 	  cp zelda3_assets.dat $(APP_DIR)/zelda3_assets.dat; \
 	  echo "Staged $(APP_DIR)/ for PPSSPP"; \
@@ -127,7 +166,10 @@ pkg: all
 
 clean:
 	@$(RM) output/TRAIL-v$(APP_VERSION).zip output/TRAIL.tmp.zip
-	@$(RM) output/INSTALL.txt $(addprefix $(INSTALL_DIR)/,EBOOT.PBP zelda3.ini zelda3_assets.dat zelda3_assets.bps)
+	@$(RM) output/INSTALL.txt output/LICENSE.txt
+	@$(RM) $(addprefix $(INSTALL_DIR)/,EBOOT.PBP zelda3.ini zelda3_assets.dat zelda3_assets.bps)
+	@rm -rf $(HELPER_DIR)
+	@rmdir $(INSTALL_DIR)/roms 2>/dev/null || true
 	@rm -rf $(BUILD_DIR)
 
 -include $(OBJS:.o=.d)

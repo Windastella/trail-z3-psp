@@ -5,6 +5,7 @@ TRAIL’s first public beta brings the [snesrev/zelda3](https://github.com/snesr
 ## Highlights
 
 - **PSP launcher and package.** Start a solo game, host a session, or join another PSP from the controller-driven launcher. The release includes the TRAIL menu icon and title image.
+- **Desktop asset converter.** The package includes a one-click converter in `PSP/GAME/TRAIL/tools/` (`extract_assets.sh` or `extract_assets.bat`) that creates `zelda3_assets.dat` from your own ROM on a computer. It needs Python 3, Pillow, and PyYAML.
 - **Drop-in co-op.** The host can start solo while advertising a guest slot. A guest can join an ongoing game at a safe point. If the guest leaves or loses connection, the host can keep playing and the guest can rejoin.
 - **Independent views and equipment.** Each player has a camera and selects their own equipment from the shared inventory. Either player can lead an area transition, and both arrive together. The host owns the save and progression.
 - **Rendering and controls.** Choose native GU or SDL rendering. In-game dialogue and inventory prompts can use PlayStation, Xbox, or Nintendo symbols. Press Start or a face button to skip the opening story crawl.
@@ -12,12 +13,12 @@ TRAIL’s first public beta brings the [snesrev/zelda3](https://github.com/snesr
 ## Known issues
 
 - The opening outdoor rain scene runs slowly on PSP. Later areas tested so far appear to run well. A full playthrough is still pending.
-- Co-op has been tested in PPSSPP through the opening house exit. Full-campaign co-op and compatibility across physical PSP models are still unverified. Some scripted interactions, enemy targeting, and puzzles still focus on the host.
+- Use PPSSPP for multiplayer. Co-op has been tested there through the opening house exit. Full-campaign co-op and compatibility across physical PSP models are still unverified. Some scripted interactions, enemy targeting, and puzzles still focus on the host.
 - Prompt actions bound only to a button chord currently show a dash.
 
 ## Installation
 
-Extract `TRAIL-v0.5.0.zip` to your Memory Stick so the executable is at `ms0:/PSP/GAME/TRAIL/EBOOT.PBP`. The ZIP contains no ROM or extracted game data. Supply your own supported US ROM and follow [INSTALL.txt](INSTALL.txt) to prepare the assets. If upgrading from an earlier build in `PSP/GAME/Zelda3`, copy your existing `saves/` and customized `zelda3.ini` into the new `TRAIL` folder.
+Extract `TRAIL-v0.5.0.zip` to your Memory Stick so the executable is at `ms0:/PSP/GAME/TRAIL/EBOOT.PBP`. TRAIL releases use the PSP EBOOT format with game data supplied separately. ISO packages and native Android builds are outside the project scope. Supply your own supported US ROM and follow [INSTALL.txt](INSTALL.txt) to prepare the assets; the package includes a desktop converter in `PSP/GAME/TRAIL/tools/`. If upgrading from an earlier build in `PSP/GAME/Zelda3`, copy your existing `saves/` and customized `zelda3.ini` into the new `TRAIL` folder.
 
 ## Credits
 

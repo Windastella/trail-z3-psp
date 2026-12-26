@@ -552,7 +552,7 @@ static bool FindSetupRom(char *path, size_t path_size) {
     snprintf(path, path_size, "ms0:/roms/zelda3.sfc");
     return true;
   }
-#else
+#endif
   if (FileHasData("roms/zelda3.sfc")) {
     snprintf(path, path_size, "roms/zelda3.sfc");
     return true;
@@ -561,7 +561,6 @@ static bool FindSetupRom(char *path, size_t path_size) {
     snprintf(path, path_size, "zelda3.sfc");
     return true;
   }
-#endif
   path[0] = '\0';
   return false;
 }
@@ -686,9 +685,11 @@ static int RunConvertScreen(LauncherCtx *ctx, InputState *in, const char *rom_pa
   size_t rom_len = 0;
   if (!ReadFileSafe(rom_path, &rom, &rom_len)) {
     free(bps);
-    return ShowConvertFailure(ctx, in,
-        "Could not read the ROM at ms0:/roms/zelda3.sfc.\n"
-        "Check that the file is readable and select Retry.");
+    char msg[320];
+    snprintf(msg, sizeof(msg),
+        "Could not read the ROM at %s.\n"
+        "Check that the file is readable and select Retry.", rom_path);
+    return ShowConvertFailure(ctx, in, msg);
   }
   size_t out_len = 0;
   uint8 *out = ApplyBps(rom, rom_len, bps, bps_len, &out_len);
@@ -727,7 +728,10 @@ static int RunSetup(LauncherCtx *ctx, InputState *in) {
       char msg[640];
       snprintf(msg, sizeof(msg),
           "Game data is missing. Place your US ROM at %s, then select Check Again.", kRomExpectedPath);
-#ifndef PSP
+#ifdef PSP
+      if (strlen(msg) + 80 < sizeof(msg))
+        strcat(msg, "\nA ROM at roms/zelda3.sfc or zelda3.sfc beside EBOOT.PBP is also accepted.");
+#else
       if (strlen(msg) + 80 < sizeof(msg))
         strcat(msg, "\nAn existing zelda3.sfc beside the executable is also accepted.");
 #endif

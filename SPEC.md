@@ -1,6 +1,8 @@
 # TRAIL specification
 
-This document defines the target behavior for the first PSP release. It covers single-player play and two-player local co-op. Internet matchmaking, larger groups, and independent exploration of separate areas are outside this release.
+PSP is the release platform. TRAIL supports offline single-player and targets PPSSPP for multiplayer using the PSP build. Original PSP Ad Hoc remains experimental. The Linux build supports development, testing, and asset extraction.
+
+Native Android builds, ISO packages, internet matchmaking, larger groups, and independent exploration of separate areas are outside the release scope. PSP release ZIPs contain an `EBOOT.PBP`, configuration, and installation instructions. Players supply their game data separately.
 
 ## PSP build
 
@@ -78,7 +80,7 @@ On PSP, show the physical PlayStation button glyph for each action throughout fi
 | Start / Select | START / SELECT |
 | Direction | Corresponding D-pad arrow |
 
-- Resolve gameplay prompts from the active [PSP controls](BUILDING.md#psp-controls), including `[GamepadMap]` overrides. Use each player's local bindings in co-op.
+- Resolve gameplay prompts from the active [PSP controls](README.md#psp-controls), including `[GamepadMap]` overrides. Use each player's local bindings in co-op.
 - Use **× Confirm** and **○ Back** in the launcher. In gameplay, display the button that actually performs the action in that context.
 - Bundle legible bitmap glyphs with the executable so setup can display them before ROM conversion. Keep Linux keyboard prompts and the source ROM unchanged.
 
@@ -91,7 +93,7 @@ Open a controller-driven launcher in the game window before the first gameplay f
 Run setup before loading game graphics, initializing gameplay, or starting networking. The setup screen must work without any game assets. Each console prepares its own data.
 
 1. Check for `zelda3_assets.dat` beside the executable. Validate its signature, asset count, and entry bounds using the game loader's checks. If valid, open the main menu immediately, even when the ROM is absent.
-2. Otherwise look for the player's US ROM at `ms0:/roms/zelda3.sfc` on PSP. Create the `roms` folder at the Memory Stick root if missing. For Linux development use `roms/zelda3.sfc` beside the executable and accept the existing `zelda3.sfc` beside the executable as a fallback.
+2. Otherwise look for the player's US ROM at `ms0:/roms/zelda3.sfc` on PSP. Create the `roms` folder at the Memory Stick root if missing. On both PSP and Linux development, also accept `roms/zelda3.sfc` beside the executable and then `zelda3.sfc` beside the executable as fallbacks.
 3. If no ROM is found, display the full expected path and offer **Check Again** and **Quit**. Check Again rescans without restarting. On PSP show this prompt:
 
    > Game data is missing. Place your US ROM at `ms0:/roms/zelda3.sfc`, then select **Check Again**.
@@ -99,7 +101,7 @@ Run setup before loading game graphics, initializing gameplay, or starting netwo
 4. When the ROM is present, verify the supported US version and automatically convert it. Show **Preparing game data…** while keeping the UI responsive. Write to a temporary file beside the executable, validate the result, then rename it to `zelda3_assets.dat`. Leave the ROM untouched.
 5. On success, open the main menu in the same session. On an unsupported ROM, insufficient space, write error, or conversion failure, explain how to correct the problem and offer **Retry** and **Quit**. Never load partial output or enable play before validation succeeds.
 
-The current `LoadAssets()` exits on failure before SDL startup. Split validation from game initialization so the launcher can recover. Linux can use the existing Python extractor with a configurable output path. PSP needs a native conversion path. The existing `ApplyBps` code is a candidate if a compatible patch is available and its output matches the Linux extractor.
+The current `LoadAssets()` exits on failure before SDL startup. Split validation from game initialization so the launcher can recover. Linux can use the existing Python extractor with a configurable output path. The release package ships that extractor as a desktop-only helper under `tools/`; it never runs on the PSP. PSP needs a native conversion path. The existing `ApplyBps` code is a candidate if a compatible patch is available and its output matches the Linux extractor.
 
 ### Main menu
 
@@ -149,7 +151,7 @@ A transition is any event that moves play to a different room, screen, map, or w
 
 ## Acceptance tests
 
-Exercise launcher states on Linux with simulated peers. Verify real Ad Hoc behavior on two PSP systems. Verify the outcome on both screens.
+Exercise launcher states on Linux with simulated peers. Verify the multiplayer outcome on both PPSSPP instances. Test original PSP Ad Hoc separately as experimental hardware coverage.
 
 | Scenario | Expected result |
 | --- | --- |
