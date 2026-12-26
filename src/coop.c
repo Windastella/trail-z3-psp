@@ -31,6 +31,7 @@ static uint8 held_host, held_guest;
 static uint8 start_module;
 static uint16 start_room;
 static int guest_x, guest_y;
+static bool host_sprite_visible;
 
 // Each player has their own camera viewport. The game normally keeps the
 // primary player's viewport in the active registers, so swap it along with the
@@ -384,6 +385,24 @@ void Coop_MoveGuest(void) {
   Coop_SelectLocalViewport();
 }
 
+// LinkOam_Main writes 8-bit coordinates. Recover each piece's offset from
+// its player before clipping, so a distant player cannot wrap into view.
+static bool ClipPlayerOam(OamEnt *oam, uint8 *extended, int x, int y) {
+  const Ppu *ppu = g_zenv.ppu;
+  int side = ppu->extraLeftRight;
+  int height = (ppu->renderFlags & kPpuRenderFlags_Height240) ? 240 : 224;
+  int size = (*extended & 2) ? 16 : 8;
+  int tile_x = x + (int8)(oam->x - x);
+  int tile_y = y + (int8)(oam->y - y);
+  if (oam->y == 0xf0 || tile_x + size <= -side ||
+      tile_x >= 256 + side || tile_y + size <= 0 || tile_y >= height) {
+    oam->y = 0xf0;
+    return false;
+  }
+  *extended = (*extended & ~1) | ((tile_x & 0x100) != 0);
+  return true;
+}
+
 // LinkOam_Main and the graphics selector normally share twelve sprite entries
 // and one set of tile uploads. Capture the guest's pose in private PPU storage.
 static void PrepareGuestSprites(void) {
@@ -396,17 +415,18 @@ static void PrepareGuestSprites(void) {
   NMI_PreparePlayerGraphics();
   guest_x = (int16)(link_x_coord - BG2HOFS_copy2);
   guest_y = (int16)(link_y_coord - BG2VOFS_copy2);
-  if (guest_x >= -8 && guest_x < 248 && guest_y >= -16 && guest_y < 224) {
-    int base = sort_sprites_offset_into_oam_buffer >> 2;
-    for (int i = base; i < base + 12; i++) {
-      OamEnt o = oam_buf[i];
-      if (o.y == 0xf0)
-        continue;
-      int n = ppu->player2Count++;
-      ppu->player2Oam[n * 2] = o.x | o.y << 8;
-      ppu->player2Oam[n * 2 + 1] = o.charnum | o.flags << 8;
-      ppu->player2Sizes[n] = bytewise_extended_oam[i];
-    }
+  int base = sort_sprites_offset_into_oam_buffer >> 2;
+  for (int i = base; i < base + 12; i++) {
+    OamEnt *o = &oam_buf[i];
+    uint8 *extended = &bytewise_extended_oam[i];
+    if (!ClipPlayerOam(o, extended, guest_x, guest_y))
+      continue;
+    int n = ppu->player2Count++;
+    ppu->player2Oam[n * 2] = o->x | o->y << 8;
+    ppu->player2Oam[n * 2 + 1] = o->charnum | o->flags << 8;
+    ppu->player2Sizes[n] = *extended;
+  }
+  if (ppu->player2Count) {
     uint16 *tiles = ppu->player2Tiles;
     memcpy(tiles, kLinkGraphics + (dma_source_addr_3 - 0x8000), 64);
     memcpy(tiles + 0x20, kLinkGraphics + (dma_source_addr_4 - 0x8000), 64);
@@ -458,6 +478,14 @@ void Coop_EndPlayers(void) {
     PlayerRegisters(&guest, false);
     arriving = false;
   }
+  if (active && moved) {
+    int x = (int16)(link_x_coord - BG2HOFS_copy2);
+    int y = (int16)(link_y_coord - BG2VOFS_copy2);
+    int base = sort_sprites_offset_into_oam_buffer >> 2;
+    host_sprite_visible = false;
+    for (int i = base; i < base + 12; i++)
+      host_sprite_visible |= ClipPlayerOam(&oam_buf[i], &bytewise_extended_oam[i], x, y);
+  }
   if (moved && Coop_EnterGuest()) {
     PrepareGuestSprites();
     Coop_LeaveGuest();
@@ -474,16 +502,20 @@ void Coop_LocalHud(uint16 *dst) {
 }
 
 int Coop_GetMarkers(CoopMarker out[2], int width, int height) {
-  if (!g_zenv.ppu->player2Count)
+  if (!active || !moved)
     return 0;
+  int count = 0;
   for (int i = 0; i < 2; i++) {
+    if (i ? !g_zenv.ppu->player2Count : !host_sprite_visible)
+      continue;
     int x = (i ? guest_x : (int16)(link_x_coord - BG2HOFS_copy2)) + width / 2 - 120;
     int y = (i ? guest_y : (int16)(link_y_coord - BG2VOFS_copy2)) - 10;
-    out[i].x = IntMin(width - 5, IntMax(4, x));
-    out[i].y = IntMin(height - 5, IntMax(0, y));
-    out[i].color = i ? 0xff66cc66 : 0xffffddff;
+    out[count].x = IntMin(width - 5, IntMax(4, x));
+    out[count].y = IntMin(height - 5, IntMax(0, y));
+    out[count].color = i ? 0xff66cc66 : 0xffffddff;
+    count++;
   }
-  return 2;
+  return count;
 }
 
 void Coop_DrawMarkers(uint8 *pixels, int pitch, int width, int height) {
