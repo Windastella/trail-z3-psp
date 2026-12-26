@@ -65,7 +65,9 @@ static inline void SetOamHelper1(OamEnt *oam, uint16 x, uint8 y, uint8 charnum, 
 
 static inline void SetOamPlain(OamEnt *oam, uint16 x, uint16 y, uint8 charnum, uint8 flags, uint8 big) {
   oam->x = x;
-  oam->y = y;
+  // OAM Y is 8-bit and 0xf0..0xff means hidden. Clamp instead of letting a
+  // larger coordinate wrap around to the top of the screen.
+  oam->y = y < 0xf0 ? y : 0xf0;
   oam->charnum = charnum;
   oam->flags = flags;
   // Stage 9 of X (bit 0 of the extended OAM byte) must follow the full

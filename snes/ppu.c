@@ -1586,7 +1586,7 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line, PpuSpriteSliver *slivers, in
   if (ppu->activeSpriteCount < 0) {
     int count = 0;
     for (int i = 0; i < 256; i += 2)
-      if ((ppu->oam[i] >> 8) != 0xf0)
+      if ((ppu->oam[i] >> 8) < 0xf0)
         ppu->activeSprites[count++] = i;
     ppu->activeSpriteCount = count;
   }
@@ -1602,11 +1602,15 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line, PpuSpriteSliver *slivers, in
     const uint16 *oam = i < 0 ? ppu->player2Oam : ppu->oam;
     int index = i < 0 ? guest * 2 : ppu->activeSprites[i];
     int yy = oam[index] >> 8;
+    // OAM Y 0xf0..0xff is the game's off-screen/hidden range. Skip it so those
+    // sprites cannot wrap into the taller (272-line) overscan rows.
+    if (yy >= 0xf0)
+      continue;
     // check if the sprite is on this line and get the sprite size
-    int row = (line - yy) & 0xff;
+    int row = line - yy;
     int highOam = i < 0 ? ppu->player2Sizes[guest] : ppu->oam[0x100 + (index >> 4)] >> (index & 15);
     int spriteSize = spriteSizes[(highOam >> 1) & 1];
-    if (row >= spriteSize)
+    if (row < 0 || row >= spriteSize)
       continue;
     // in y-range, get the x location, using the high bit as well
     int x = (oam[index] & 0xff) + (highOam & 1) * 256;
