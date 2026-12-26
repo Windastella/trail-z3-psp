@@ -61,7 +61,6 @@ static uint8 state_payload[kCoopState_MaxPayload];
 static uint32 state_seq;      // host: last sent, guest: last applied
 static uint32 state_tick;     // host: last sent, guest: last applied
 static uint32 guest_input_seq;
-static bool host_resync_pending;
 
 // Guest: reassembly of a (possibly chunked) state payload.
 static uint32 asm_seq, asm_total;
