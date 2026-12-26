@@ -1,6 +1,6 @@
 {
   "name": "trail",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "private": true,
   "description": "Two-player Reimplementation with an Ad Hoc Input Link. PSP and Linux builds.",
   "license": "MIT",
