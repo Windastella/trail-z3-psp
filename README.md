@@ -38,7 +38,7 @@ If Player 2 leaves or loses connection, the host continues solo and reopens the 
 
 ## Known issues
 
-- A full playthrough on physical PSP hardware is still pending.
+- Hardware playthrough progress (2026-12-27): reached the Sanctuary on a physical PSP at full speed; some minor, ignorable glitches remain. The rest of the campaign is still unverified on hardware.
 - Co-op performance on physical PSP hardware has not been re-measured since the host-authoritative redesign. Original PSP Ad Hoc remains experimental; PPSSPP is recommended for multiplayer.
 - Full-campaign co-op and compatibility across PSP models are still unverified. Some scripted interactions, enemy targeting, and puzzles still focus on the host.
 - A few guest-initiated item warps (Magic Mirror, flute) and scripted cutscenes still use the legacy follow-the-guest path until they are moved to host control.

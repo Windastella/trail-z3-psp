@@ -13,7 +13,7 @@ TRAIL’s first public beta brings the [snesrev/zelda3](https://github.com/snesr
 
 ## Known issues
 
-- A full playthrough on physical PSP hardware is still pending.
+- Hardware playthrough progress (2026-12-27): reached the Sanctuary on a physical PSP at full speed; some minor, ignorable glitches remain. The rest of the campaign is still unverified on hardware.
 - Use PPSSPP for multiplayer; original PSP Ad Hoc remains experimental. Co-op regression tests cover dungeon and overworld areas, rain overlays, enemies, and host-controlled transitions, but full-campaign co-op and compatibility across physical PSP models are still unverified. Some scripted interactions, enemy targeting, and puzzles still focus on the host.
 - Prompt actions bound only to a button chord currently show a dash.
 - A few guest-initiated item warps (Magic Mirror, flute) and scripted cutscenes still use the legacy follow-the-guest path until they are moved to host control.
