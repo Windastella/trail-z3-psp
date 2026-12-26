@@ -1,8 +1,8 @@
 {
-  "name": "zelda3-psp",
+  "name": "trail",
   "version": "0.4.3",
   "private": true,
-  "description": "PSP port of the Zelda3 (A Link to the Past) C reimplementation, with a Linux reference build.",
+  "description": "Two-player Reimplementation with an Ad Hoc Input Link. PSP and Linux builds.",
   "license": "MIT",
   "scripts": {
     "build": "make -j\"$(nproc)\"",
@@ -10,7 +10,7 @@
     "build:psp": "make -f Makefile.psp -j\"$(nproc)\"",
     "assets": "make zelda3_assets.dat",
     "start": "./zelda3",
-    "start:psp": "npm run package:psp && flatpak run --filesystem=\"$PWD/build/psp/Zelda3\" org.ppsspp.PPSSPP \"$PWD/build/psp/Zelda3/EBOOT.PBP\"",
+    "start:psp": "npm run package:psp && flatpak run --filesystem=\"$PWD/build/psp/TRAIL\" org.ppsspp.PPSSPP \"$PWD/build/psp/TRAIL/EBOOT.PBP\"",
     "package:psp": "make -f Makefile.psp pkg",
     "clean": "make clean_obj",
     "clean:linux": "make clean_obj",

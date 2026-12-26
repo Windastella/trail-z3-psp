@@ -1,8 +1,15 @@
-# Zelda3 PSP
+# <img src="other/trail-logo.png" alt="TRAIL" width="360">
 
-[Windastella/zelda3-psp](https://github.com/Windastella/zelda3-psp) is a fork of [snesrev/zelda3](https://github.com/snesrev/zelda3), the C reimplementation of *The Legend of Zelda: A Link to the Past*. This fork aims to bring the game to PlayStation Portable and add two-player local co-op over PSP Ad Hoc.
+*Two-player Reimplementation with an Ad Hoc Input Link*
 
-**Current status** — Linux and PSP build targets are supported. The PSP build packages the game as `EBOOT.PBP` with PSP controls, display, audio, offline saves, first-run game data setup, and the controller-driven connection launcher (Single Player, Host Game, Join Game, and Options). Two-player Ad Hoc gameplay is experimental.
+TRAIL is a fork of [snesrev/zelda3](https://github.com/snesrev/zelda3), the C reimplementation of *The Legend of Zelda: A Link to the Past*. This fork aims to bring the game to PlayStation Portable and add two-player local co-op over PSP Ad Hoc.
+
+**Current status** — Linux and PSP build targets are supported. The PSP build packages the game as `EBOOT.PBP` with PSP controls, display, audio, offline saves, and the controller-driven connection launcher (Single Player, Host Game, Join Game, and Options). Two-player Ad Hoc gameplay is experimental.
+
+## Known issues
+
+- The opening outdoor rain scene runs slowly on PSP.
+- Later areas tested so far appear to run well. A full playthrough has yet to be completed.
 
 ## Playing together
 
@@ -15,15 +22,15 @@ The host owns the save, story progression, upgrades, and unlocked items. Health,
 
 Co-op has been tested in PPSSPP through the opening house exit. Physical PSP play and full campaign compatibility are unverified. Some scripted interactions, enemy targeting, and puzzles still focus on the host. If Player 2 leaves or the connection drops, the host continues solo from the current game and reopens the slot; Player 2 returns to the launcher and can rejoin with a fresh snapshot. Use the normal in-game save system. Co-op disables desktop snapshots, turbo, and cheats.
 
-## Project scope
+## Major changes from upstream
 
-| Feature | Behavior |
+| Change | What TRAIL adds |
 | --- | --- |
-| Native PSP build | Package the game as `EBOOT.PBP` with PSP controls, display, audio, and offline saves. |
-| [PlayStation button prompts](SPEC.md#playstation-button-prompts) | Show ×, ○, □, and △ in the launcher and in-game instructions. Gameplay prompts follow the player’s PSP bindings. |
-| [First-run setup](SPEC.md#first-run-game-data-setup) | If game data is missing, prompt for `ms0:/roms/zelda3.sfc` on PSP and automatically convert it to `zelda3_assets.dat`. Later launches reuse the assets. |
+| Native PSP build | Package the game as `EBOOT.PBP` with PSP controls, audio, offline saves, and a Memory Stick installer layout. |
+| PSP rendering | Choose native GU rendering or SDL presentation with the software PPU. GU uses software compositing for effects that need it. |
 | [Connection launcher](SPEC.md#connection-launcher) | Choose offline play, host a session, or join a nearby host from a controller-driven menu. |
-| Local co-op | One PSP hosts and a second joins over Ad Hoc without a router. Each player controls their own character in the same world. |
+| Local co-op | Two PSPs connect over Ad Hoc. Each player has their own camera and equipment selections in the shared world. |
+| Drop-in and drop-out | A guest can join an ongoing game from a live snapshot. If the guest leaves or disconnects, the host can keep playing and accept another join. |
 | Shared area transitions | Either player can lead both players through doors, stairs, screen boundaries, and warps. |
 
 The first valid transition wins. Both players appear at the initiator's exact arrival position. If the guest reaches the stairs first, the host follows even if they choose another exit moments later. The host gets priority only when the game cannot determine who went first.
@@ -31,11 +38,14 @@ The first valid transition wins. Both players appear at the initiator's exact ar
 See [SPEC.md](SPEC.md) for the PSP build requirements, multiplayer rules, and acceptance tests.
 See [BUILDING.md](BUILDING.md) for Linux and PSP build and installation instructions.
 
-## What comes from upstream
+## Credits
 
-The playable single-player game, desktop builds, snapshots, replay tools, and optional enhancements such as widescreen, shaders, and item switching come from [snesrev/zelda3](https://github.com/snesrev/zelda3). PSP support for those optional enhancements is unconfirmed.
+- **snesrev and the Zelda3 contributors** developed the upstream C reimplementation, including the single-player game, desktop builds, snapshots, replay tools, and enhancements such as widescreen, shaders, and item switching. [snesrev/zelda3](https://github.com/snesrev/zelda3)
+- **elzo_d and the LakeSnes contributors** developed the emulator code that the Zelda3 team adapted for its PPU and DSP. [LakeSnes](https://github.com/elzo-d/LakeSnes)
+- **spannerism and the Zelda 3 reverse-engineering contributors** provided the Japanese disassembly and documentation that informed the upstream project.
+- **Windastella and the PSP port contributors** brought the reimplementation to PSP and added Ad Hoc co-op. TRAIL continues that work under a new name. [Original PSP fork](https://github.com/Windastella/zelda3-psp)
 
-The upstream team adapted the PPU and DSP from [LakeSnes](https://github.com/elzo-d/LakeSnes) and drew on spannerism's Japanese Zelda 3 disassembly and other contributors' documentation of functions and variables.
+See [LICENSE.txt](LICENSE.txt) for the original copyright notices and license terms.
 
 ## Running on Linux
 

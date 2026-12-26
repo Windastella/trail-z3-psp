@@ -1,15 +1,16 @@
-Zelda 3 PSP installation
+TRAIL installation
 
 If installing from the ZIP, extract it first. The ZIP excludes game data.
 
 1. Connect the Memory Stick to your computer. If updating, back up
-   PSP/GAME/Zelda3/saves/ and any customized zelda3.ini first.
-2. Copy the PSP folder beside this note to the root of the Memory Stick.
-   Merge existing folders and keep your saves. The game should be at
-   ms0:/PSP/GAME/Zelda3/EBOOT.PBP
+   saves/ and any customized zelda3.ini from your existing game folder.
+2. Copy PSP/GAME/TRAIL from the package to PSP/GAME on the Memory Stick.
+   If upgrading from the Zelda3 folder, copy your saves/ and customized
+   zelda3.ini into TRAIL. The game should be at
+   ms0:/PSP/GAME/TRAIL/EBOOT.PBP
 3. Check that zelda3_assets.dat is beside EBOOT.PBP. If it is there,
    no ROM is needed on the Memory Stick.
-4. Safely eject the Memory Stick and launch Zelda 3 PSP from
+4. Safely eject the Memory Stick and launch TRAIL from
    Game > Memory Stick.
 
 If game data is missing
@@ -27,6 +28,6 @@ The build does not copy the ROM. Keep extracted game data for personal use.
 
 Troubleshooting
 
-After a crash, copy PSP/GAME/Zelda3/last-run.log before launching again.
+After a crash, copy PSP/GAME/TRAIL/last-run.log before launching again.
 Each launch replaces the previous log. The last entry shows the latest
 checkpoint reached, even if the game closed without an error message.

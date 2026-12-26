@@ -1,15 +1,15 @@
-# Build Zelda3 PSP as an EBOOT.PBP using a pspdev toolchain (PSPSDK + SDL2).
+# Build TRAIL as an EBOOT.PBP using a pspdev toolchain (PSPSDK + SDL2).
 #
 # Prerequisites, clean build command, output path and installation notes are in
 # BUILDING.md. Quick usage:
 #
 #   make -f Makefile.psp -j"$(nproc)"
-#   make -f Makefile.psp pkg      # also stage build/psp/Zelda3/ for PPSSPP
+#   make -f Makefile.psp pkg      # also stage build/psp/TRAIL/ for PPSSPP
 #
 # Outputs:
 #   output/                      - Memory Stick layout and INSTALL.txt
 #   build/psp/EBOOT.PBP           - bootable PSP package
-#   build/psp/Zelda3/             - install directory (EBOOT.PBP + config + assets if present)
+#   build/psp/TRAIL/             - install directory (EBOOT.PBP + config + assets if present)
 
 PSPDEV ?= $(shell command -v psp-config >/dev/null 2>&1 && psp-config --pspdev-path || true)
 ifeq ($(strip $(PSPDEV)),)
@@ -37,9 +37,10 @@ TARGET := $(BUILD_DIR)/zelda3_psp
 ELF := $(TARGET).elf
 SFO := $(BUILD_DIR)/PARAM.SFO
 EBOOT := $(BUILD_DIR)/EBOOT.PBP
-APP_DIR := $(BUILD_DIR)/Zelda3
-INSTALL_DIR := output/PSP/GAME/Zelda3
-PSP_EBOOT_TITLE := Zelda 3 PSP
+APP_DIR := $(BUILD_DIR)/TRAIL
+PSP_GAME_DIR := PSP/GAME/TRAIL
+INSTALL_DIR := output/$(PSP_GAME_DIR)
+PSP_EBOOT_TITLE := TRAIL
 
 
 
@@ -79,10 +80,10 @@ all: $(EBOOT) INSTALL.txt zelda3.ini
 	  else $(RM) "$(INSTALL_DIR)/$$file"; fi; \
 	done
 	# Start fresh so stale archive entries cannot include local game data.
-	@cd output && $(RM) Zelda3-PSP.tmp.zip && \
-	  zip -q Zelda3-PSP.tmp.zip INSTALL.txt PSP/GAME/Zelda3/EBOOT.PBP PSP/GAME/Zelda3/zelda3.ini && \
-	  mv Zelda3-PSP.tmp.zip Zelda3-PSP-v$(APP_VERSION).zip
-	@echo "Created output/Zelda3-PSP-v$(APP_VERSION).zip without game data."
+	@cd output && $(RM) TRAIL.tmp.zip && \
+	  zip -q TRAIL.tmp.zip INSTALL.txt $(PSP_GAME_DIR)/EBOOT.PBP $(PSP_GAME_DIR)/zelda3.ini && \
+	  mv TRAIL.tmp.zip TRAIL-v$(APP_VERSION).zip
+	@echo "Created output/TRAIL-v$(APP_VERSION).zip without game data."
 
 LAUNCHER_OBJ := $(OBJ_DIR)/src/launcher.o
 include version.mk
@@ -98,12 +99,12 @@ $(ELF): $(OBJS) | $(BUILD_DIR)
 	$(CC) $(OBJS) $(LDFLAGS) $(LIBS) -o $@
 	$(FIXUP_IMPORTS) $@
 
-$(SFO): package.json | $(BUILD_DIR)
+$(SFO): Makefile.psp package.json | $(BUILD_DIR)
 	$(MKSFO) -d MEMSIZE=2 -s APP_VER=$(APP_VERSION) '$(PSP_EBOOT_TITLE)' $@
 
-$(EBOOT): $(ELF) $(SFO)
+$(EBOOT): $(ELF) $(SFO) other/trail-icon.png other/trail-title.png
 	$(STRIP) $(ELF) -o $(BUILD_DIR)/zelda3_psp_strip.elf
-	$(PACK_PBP) $@ $(SFO) NULL NULL NULL NULL NULL $(BUILD_DIR)/zelda3_psp_strip.elf NULL
+	$(PACK_PBP) $@ $(SFO) other/trail-icon.png NULL other/trail-title.png NULL NULL $(BUILD_DIR)/zelda3_psp_strip.elf NULL
 
 $(OBJ_DIR)/%.o: %.c
 	@mkdir -p $(@D)
@@ -125,7 +126,7 @@ pkg: all
 	fi
 
 clean:
-	@$(RM) output/Zelda3-PSP-v$(APP_VERSION).zip output/Zelda3-PSP.tmp.zip
+	@$(RM) output/TRAIL-v$(APP_VERSION).zip output/TRAIL.tmp.zip
 	@$(RM) output/INSTALL.txt $(addprefix $(INSTALL_DIR)/,EBOOT.PBP zelda3.ini zelda3_assets.dat zelda3_assets.bps)
 	@rm -rf $(BUILD_DIR)
 

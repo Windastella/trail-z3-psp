@@ -57,7 +57,7 @@ enum {
   kDefaultSamples = 2048,
 };
 
-static const char kWindowTitle[] = "The Legend of Zelda: A Link to the Past";
+static const char kWindowTitle[] = "TRAIL";
 static uint32 g_win_flags = SDL_WINDOW_RESIZABLE;
 static SDL_Window *g_window;
 

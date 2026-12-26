@@ -53,7 +53,7 @@ static bool Sim_HostStart(const char *name, char *err, size_t err_size) {
   s_advertising = true;
   memset(&s_local, 0, sizeof(s_local));
   s_local.id = 1;
-  snprintf(s_local.name, sizeof(s_local.name), "%s", name != NULL && name[0] ? name : "Zelda3 PSP");
+  snprintf(s_local.name, sizeof(s_local.name), "%s", name != NULL && name[0] ? name : "TRAIL");
   s_local.ready = true;
   s_host_phase = 0;
   s_phase_ms = NowMs();

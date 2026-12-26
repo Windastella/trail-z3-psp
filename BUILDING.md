@@ -63,7 +63,7 @@ make -f Makefile.psp -j"$(nproc)"
 ```sh
 npm run build          # Linux build (alias: npm run build:linux)
 npm run build:psp      # PSP build + output/
-npm run package:psp    # PSP build + staged build/psp/Zelda3/
+npm run package:psp    # PSP build + staged build/psp/TRAIL/
 npm run clean          # Linux object/executable cleanup (alias: npm run clean:linux)
 npm run clean:psp      # remove build/psp and generated package files
 npm run version        # print the version from package.json
@@ -73,16 +73,16 @@ The version in `package.json` appears on the launcher main menu and is written t
 
 ## PSP output and installation
 
-Each build writes `output/Zelda3-PSP-v<version>.zip` with only `INSTALL.txt`, `PSP/GAME/Zelda3/EBOOT.PBP`, and `PSP/GAME/Zelda3/zelda3.ini`. Extract it before installation and supply your own game data.
+Each build writes `output/TRAIL-v<version>.zip` with only `INSTALL.txt`, `PSP/GAME/TRAIL/EBOOT.PBP`, and `PSP/GAME/TRAIL/zelda3.ini`. Extract it before installation and supply your own game data.
 
-Every PSP build also creates `output/INSTALL.txt` and `output/PSP/GAME/Zelda3/`. The game folder contains `EBOOT.PBP`, `zelda3.ini`, and any `zelda3_assets.dat` or `zelda3_assets.bps` present in the project root. The build leaves ROMs and emulator saves out of the package.
+Every PSP build also creates `output/INSTALL.txt` and `output/PSP/GAME/TRAIL/`. The game folder contains `EBOOT.PBP`, `zelda3.ini`, and any `zelda3_assets.dat` or `zelda3_assets.bps` present in the project root. The build leaves ROMs and emulator saves out of the package.
 
 1. For a ready-to-play build, place your supported US ROM at `zelda3.sfc` in the project root and run `make zelda3_assets.dat` before building.
 2. Run `npm run build:psp` or `make -f Makefile.psp`.
-3. Merge `output/PSP/` into the Memory Stick’s root so the executable is at `ms0:/PSP/GAME/Zelda3/EBOOT.PBP`. Follow [INSTALL.txt](INSTALL.txt) for updates and on-device conversion.
-4. Launch **Zelda 3 PSP** from **Game → Memory Stick**.
+3. Copy `output/PSP/GAME/TRAIL/` into the Memory Stick’s `PSP/GAME/` folder so the executable is at `ms0:/PSP/GAME/TRAIL/EBOOT.PBP`. Follow [INSTALL.txt](INSTALL.txt) for updates and on-device conversion.
+4. Launch **TRAIL** from **Game → Memory Stick**.
 
-The compiled executable remains at `build/psp/EBOOT.PBP`. The `pkg` target also stages `build/psp/Zelda3/` for PPSSPP. Back up emulator saves there before running `make -f Makefile.psp clean`.
+The compiled executable remains at `build/psp/EBOOT.PBP`. The `pkg` target also stages `build/psp/TRAIL/` for PPSSPP. Back up emulator saves there before running `make -f Makefile.psp clean`. If upgrading, copy the old staging folder's `saves/` into `build/psp/TRAIL/`. PPSSPP may index save states separately for the renamed folder.
 
 ## PSP controls
 

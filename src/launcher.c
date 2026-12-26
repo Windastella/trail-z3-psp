@@ -770,7 +770,14 @@ static int ScreenMain(LauncherCtx *ctx, InputState *in) {
     uint8 *px = NULL;
     int pitch = 0;
     if (FrameBegin(ctx, &px, &pitch)) {
-      DrawHeader(ctx, px, pitch, "ZELDA 3 PSP", "A Link to the Past  v" APP_VERSION);
+      static const char kSubtitle[] = "Two-player Reimplementation with an Ad Hoc Input Link";
+      if (TextWidth(kSubtitle, 1) <= ctx->w - 12) {
+        DrawHeader(ctx, px, pitch, "TRAIL", kSubtitle);
+      } else {
+        DrawHeader(ctx, px, pitch, "TRAIL", NULL);
+        DrawTextCentered(ctx, px, pitch, 26, "Two-player Reimplementation", kColDim, 1);
+        DrawTextCentered(ctx, px, pitch, 35, "with an Ad Hoc Input Link", kColDim, 1);
+      }
       MenuEntry entries[5];
       memset(entries, 0, sizeof(entries));
       for (int i = 0; i < 5; i++)
@@ -930,7 +937,7 @@ static int RunHostSession(LauncherCtx *ctx, InputState *in, SessionRole *role_ou
   (void)in;
   (void)peer_size;
   char err[128];
-  if (!ctx->session->HostStart("Zelda3 PSP", err, sizeof(err))) {
+  if (!ctx->session->HostStart("TRAIL", err, sizeof(err))) {
     char msg[512];
     snprintf(msg, sizeof(msg), "Could not host a game.\n%s", err);
     return ShowSessionError(ctx, in, "HOST GAME", msg, "Back");

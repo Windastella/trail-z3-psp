@@ -45,7 +45,7 @@ static void PspPlatform_SetWorkingDirectory(const char *boot_path) {
   memcpy(dir, boot_path, len);
   dir[len] = '\0';
 
-  // argv[0] is the EBOOT boot path, e.g. "ms0:/PSP/GAME/Zelda3/EBOOT.PBP"
+  // argv[0] is the EBOOT boot path, e.g. "ms0:/PSP/GAME/TRAIL/EBOOT.PBP"
   // (or "host0:/..." when launched over PSPLink). Switch to the directory
   // that contains it so the game's relative fopen() calls work on hardware.
   char candidate[600];
@@ -95,7 +95,7 @@ void PspPlatform_Init(const char *boot_path) {
   log_start = sceKernelGetSystemTimeWide();
   FILE *file = fopen("last-run.log", "w");
   if (file) {
-    fprintf(file, "Zelda 3 PSP v%s\n", APP_VERSION);
+    fprintf(file, "TRAIL v%s\n", APP_VERSION);
     log_enabled = fclose(file) == 0;
   }
   // Use the PSP performance clock for software PPU rendering.
@@ -106,7 +106,7 @@ void PspPlatform_ShowError(const char *error) {
   PspPlatform_Log("Fatal: %s", error);
   pspDebugScreenInit();
   pspDebugScreenSetXY(0, 0);
-  pspDebugScreenPrintf("Zelda3 PSP\n\nError: %s\n\nPress HOME to return to the XMB.\n", error);
+  pspDebugScreenPrintf("TRAIL\n\nError: %s\n\nPress HOME to return to the XMB.\n", error);
   sceKernelDelayThread(8 * 1000 * 1000);
 }
 

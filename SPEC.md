@@ -1,4 +1,4 @@
-# Zelda3 PSP specification
+# TRAIL specification
 
 This document defines the target behavior for the first PSP release. It covers single-player play and two-player local co-op. Internet matchmaking, larger groups, and independent exploration of separate areas are outside this release.
 
