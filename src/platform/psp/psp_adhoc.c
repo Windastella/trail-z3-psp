@@ -577,7 +577,11 @@ static uint32 PspPoll(void) {
 
 uint32 Adhoc_GameId(void) { return s_game_id; }
 
-void Adhoc_ConfirmGameStarted(void) { s_game_started = true; }
+void Adhoc_ConfirmGameStarted(void) {
+  s_game_started = true;
+  if (s_role == kSessionRole_Host)
+    s_start_acked = true;
+}
 
 void Adhoc_SendGame(const void *data, int size) {
   sceNetAdhocPdpSend(s_game_pdp, s_remote_mac, kAdhocPort + 1, (void *)data, size, 0, 1);
@@ -597,8 +601,8 @@ static int Adhoc_ReceiveGameInternal(void *data, int capacity, unsigned int time
   unsigned char mac[6];
   unsigned short port;
   unsigned int len = capacity;
-  // Wake as soon as a packet arrives, with a bounded wait for retries and events.
-  int r = sceNetAdhocPdpRecv(s_game_pdp, mac, &port, data, &len, timeout_us, 0);
+  // A zero timeout alone would still leave the socket in blocking mode.
+  int r = sceNetAdhocPdpRecv(s_game_pdp, mac, &port, data, &len, timeout_us, timeout_us == 0);
   return r >= 0 && port == kAdhocPort + 1 && !memcmp(mac, s_remote_mac, 6) ? (int)len : 0;
 }
 

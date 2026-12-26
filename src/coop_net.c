@@ -212,6 +212,9 @@ static bool GuestJoinAndReceiveSnapshot(void) {
     game = in.game;
     total = in.total;
     g_wanted_zelda_features = in.features;
+#ifdef PSP
+    Adhoc_ConfirmGameStarted();
+#endif
     break;
   }
   if (total == 0 || total > 0x4000000u)
@@ -292,8 +295,11 @@ static bool HostSendSnapshot(GamePacket *first_request) {
   SendPacket(&join_response, header);
   uint32 start = SDL_GetTicks();
   uint32 last_event_check = start;
+  uint32 last_progress = start;
+  size_t next_chunk = 0;
   while (true) {
-    if (SDL_GetTicks() - start >= kSnapshotTimeoutMs) {
+    uint32 now = SDL_GetTicks();
+    if (now - start >= kSnapshotTimeoutMs || now - last_progress >= kSnapshotChunkTimeoutMs) {
       ByteArray_Destroy(&snapshot);
       return false;
     }
@@ -321,8 +327,12 @@ static bool HostSendSnapshot(GamePacket *first_request) {
       if (in.game != game_id)
         continue;
       size_t chunk = in.sequence;
-      if (chunk >= chunks)
+      if (chunk >= chunks || chunk > next_chunk)
         continue;
+      if (chunk == next_chunk) {
+        next_chunk++;
+        last_progress = SDL_GetTicks();
+      }
       size_t off = chunk * kChunk;
       size_t n = total - off;
       if (n > kChunk)
@@ -340,7 +350,7 @@ static bool HostSendSnapshot(GamePacket *first_request) {
       continue;
     }
     if (in.kind == kPacket_Gameplay) {
-      if (in.game != game_id)
+      if (in.game != game_id || next_chunk != chunks || len != header || in.sequence != 0)
         continue;
       *first_request = in;
       ByteArray_Destroy(&snapshot);
@@ -374,6 +384,8 @@ static bool HostAcceptGuestJoin(uint16 *input, const GamePacket *join) {
   (void)join;
 #ifdef PSP
   uint32 new_game_id = Adhoc_GameId();
+  // The join packet includes the ID from Start and also acknowledges it.
+  Adhoc_ConfirmGameStarted();
 #else
   uint32 new_game_id = 0x10000000u + (join_base & 0xffffu) + (++join_generation);
 #endif
@@ -438,7 +450,6 @@ bool Coop_Start(SessionRole role) {
     return true;
   }
   game_id = Adhoc_GameId();
-  Adhoc_ConfirmGameStarted();
   if (!GuestJoinAndReceiveSnapshot()) {
     coop_role = kSessionRole_None;
     return false;
@@ -506,6 +517,10 @@ bool Coop_Frame(uint16 *input) {
       }
       return true;
     }
+#ifdef PSP
+    if (!host_start_sent)
+      return true;
+#endif
     if (Coop_CanJoin()) {
       GamePacket join;
       if (ReceiveGuestJoin(&join))

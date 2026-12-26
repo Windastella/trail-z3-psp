@@ -720,7 +720,7 @@ bool ZeldaRunFrame(int inputs) {
     StateRecorder_Record(&state_recorder, inputs);
 
     // This is whether APUI00 is true or false, this is used by the ancilla code.
-    uint8 apui00 = coop_role ? coop_music_playing : ZeldaIsMusicPlaying();
+    uint8 apui00 = coop_guest_active ? coop_music_playing : ZeldaIsMusicPlaying();
     if (apui00 != g_ram[kRam_APUI00]) {
       g_ram[kRam_APUI00] = apui00;
       EmuSyncMemoryRegion(&g_ram[kRam_APUI00], 1);
