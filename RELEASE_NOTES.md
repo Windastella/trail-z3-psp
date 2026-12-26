@@ -20,7 +20,7 @@ TRAIL’s first public beta brings the [snesrev/zelda3](https://github.com/snesr
 
 ## Installation
 
-Extract `TRAIL-v0.6.0.zip` to your Memory Stick so the executable is at `ms0:/PSP/GAME/TRAIL/EBOOT.PBP`. TRAIL releases use the PSP EBOOT format with game data supplied separately. ISO packages and native Android builds are outside the project scope. Supply your own supported US ROM and follow [INSTALL.txt](INSTALL.txt) to prepare the assets; the package includes a desktop converter in `PSP/GAME/TRAIL/tools/` with its own `README.txt`. If upgrading from an earlier build in `PSP/GAME/Zelda3`, copy your existing `saves/` and customized `zelda3.ini` into the new `TRAIL` folder.
+On original PSP hardware, TRAIL requires a jailbroken PSP with custom firmware (tested on ARK-5); PPSSPP does not require custom firmware. Extract `TRAIL-v0.6.0.zip` to your Memory Stick so the executable is at `ms0:/PSP/GAME/TRAIL/EBOOT.PBP`. TRAIL releases use the PSP EBOOT format with game data supplied separately. ISO packages and native Android builds are outside the project scope. Supply your own supported US ROM and follow [INSTALL.txt](INSTALL.txt) to prepare the assets; the package includes a desktop converter in `PSP/GAME/TRAIL/tools/` with its own `README.txt`. If upgrading from an earlier build in `PSP/GAME/Zelda3`, copy your existing `saves/` and customized `zelda3.ini` into the new `TRAIL` folder.
 
 ## Credits
 

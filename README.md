@@ -10,7 +10,7 @@ TRAIL prioritizes PSP gameplay speed over pixel-accurate SNES emulation: tile la
 
 ## Install and play
 
-1. Extract the release ZIP and copy `PSP/GAME/TRAIL/` to the Memory Stick’s `PSP/GAME/` folder, or open the extracted `EBOOT.PBP` in PPSSPP.
+1. On original PSP hardware, TRAIL requires a jailbroken PSP with custom firmware (tested on ARK-5). Extract the release ZIP and copy `PSP/GAME/TRAIL/` to the Memory Stick’s `PSP/GAME/` folder, or open the extracted `EBOOT.PBP` in PPSSPP without custom firmware.
 2. Prepare `zelda3_assets.dat` from your own supported US ROM and place it next to `EBOOT.PBP`. The release ZIP contains the executable, configuration, installation instructions, and a one-click desktop converter under `PSP/GAME/TRAIL/tools/`. Put your ROM in `PSP/GAME/TRAIL/roms/` (or drag it onto `extract_assets.sh` or `extract_assets.bat`) and run the converter on a computer with Python 3, Pillow, and PyYAML. [Game data setup and save migration](INSTALL.txt)
 3. Launch **TRAIL** and choose **Single Player**, **Host Game**, or **Join Game**. **Options** offers native GU or SDL rendering, weather settings, and PlayStation, Xbox, or Nintendo button prompts. GU uses software compositing for effects that need it.
 

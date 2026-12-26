@@ -1,6 +1,8 @@
 TRAIL installation
 
 If installing from the ZIP, extract it first. The ZIP excludes game data.
+On original PSP hardware, TRAIL requires a jailbroken PSP running custom
+firmware (tested on ARK-5).
 
 1. Connect the Memory Stick to your computer. If updating, back up
    saves/ and any customized zelda3.ini from your existing game folder.
