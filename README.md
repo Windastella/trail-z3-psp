@@ -33,13 +33,13 @@ If Player 2 leaves or loses connection, the host continues solo and reopens the 
 
 ### Multiplayer performance settings
 
-- In TRAIL, start with **Options → Tile Renderer → GU** on both copies. Set **Options → Weather Effects → Off** if the opening rain slows the game down.
+- In TRAIL, start with **Options → Tile Renderer → GU** on both copies. **Options → Weather Effects** defaults to **Reduced**; choose **Full** for the complete storm or **Off** for the lightest effect load.
 - In PPSSPP, set **Graphics → Rendering resolution → 1× PSP** if either device struggles to maintain speed. Leave the emulated CPU clock at **Auto (0)** so TRAIL can request its own clock. [Graphics settings](https://www.ppsspp.org/docs/settings/graphics/) · [System settings](https://www.ppsspp.org/docs/settings/system/)
 
 ## Known issues
 
-- The opening outdoor rain scene runs slowly on PSP. Later areas tested so far appear to run well. A full playthrough is still pending.
-- In testing on original PSP hardware, co-op ran at about 20% lower FPS than solo play. Original PSP Ad Hoc remains experimental. PPSSPP co-op has been tested through the opening house exit.
+- A full playthrough on physical PSP hardware is still pending.
+- Co-op performance on physical PSP hardware has not been re-measured since the host-authoritative redesign. Original PSP Ad Hoc remains experimental; PPSSPP is recommended for multiplayer.
 - Full-campaign co-op and compatibility across PSP models are still unverified. Some scripted interactions, enemy targeting, and puzzles still focus on the host.
 - A few guest-initiated item warps (Magic Mirror, flute) and scripted cutscenes still use the legacy follow-the-guest path until they are moved to host control.
 
