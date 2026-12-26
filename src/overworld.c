@@ -2299,7 +2299,8 @@ uint16 *BuildFullStripeDuringTransition_East(uint16 *dst) {  // 82f24a
 }
 
 void OverworldHandleMapScroll() {  // 82f273
-  uint16 *dst = uvram.data;
+  // Guest scrolling tracks its own map cursor without queuing host VRAM writes.
+  uint16 *dst = Coop_IsSimulatingGuest() ? NULL : uvram.data;
   switch (BYTE(overworld_screen_trans_dir_bits2)) {
   case 1:
     dst = CheckForNewlyLoadedMapAreas_East(dst);
@@ -2331,16 +2332,18 @@ void OverworldHandleMapScroll() {  // 82f273
     assert(0);
     submodule_index = 0;
   }
-  dst[0] = dst[1] = 0xffff;
-  if (dst != uvram.data)
-    nmi_subroutine_index = 3;
+  if (dst != NULL) {
+    dst[0] = dst[1] = 0xffff;
+    if (dst != uvram.data)
+      nmi_subroutine_index = 3;
+  }
   overworld_screen_transition = overworld_screen_trans_dir_bits2;
 }
 
 uint16 *CheckForNewlyLoadedMapAreas_North(uint16 *dst) {  // 82f2dd
   if (sign16(map16_load_src_off - 0x80))
     return dst;
-  if (!kOverworldMapIsSmall[overworld_screen_index]) {
+  if (dst != NULL && !kOverworldMapIsSmall[overworld_screen_index]) {
     *dst++ = 0x80;
     dst = BufferAndBuildMap16Stripes_Y(dst);
   }
@@ -2352,7 +2355,7 @@ uint16 *CheckForNewlyLoadedMapAreas_North(uint16 *dst) {  // 82f2dd
 uint16 *CheckForNewlyLoadedMapAreas_South(uint16 *dst) {  // 82f311
   if (map16_load_src_off >= 0x1800)
     return dst;
-  if (!kOverworldMapIsSmall[overworld_screen_index]) {
+  if (dst != NULL && !kOverworldMapIsSmall[overworld_screen_index]) {
     *dst++ = 0x80;
     dst = BufferAndBuildMap16Stripes_Y(dst);
   }
@@ -2367,7 +2370,7 @@ uint16 *CheckForNewlyLoadedMapAreas_West(uint16 *dst) {  // 82f345
     pos -= 0x80;
   if (pos == 0)
     return dst;
-  if (!kOverworldMapIsSmall[overworld_screen_index]) {
+  if (dst != NULL && !kOverworldMapIsSmall[overworld_screen_index]) {
     *dst++ = 0x8040;
     dst = BufferAndBuildMap16Stripes_X(dst);
   }
@@ -2382,7 +2385,7 @@ uint16 *CheckForNewlyLoadedMapAreas_East(uint16 *dst) {  // 82f37f
     pos -= 0x80;
   if (pos >= 0x60)
     return dst;
-  if (!kOverworldMapIsSmall[overworld_screen_index]) {
+  if (dst != NULL && !kOverworldMapIsSmall[overworld_screen_index]) {
     *dst++ = 0x8040;
     dst = BufferAndBuildMap16Stripes_X(dst);
   }

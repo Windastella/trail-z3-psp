@@ -22,6 +22,8 @@ void Coop_DisconnectGuest(void);
 bool Coop_CanJoin(void);
 void Coop_BeginPlayers(void);
 void Coop_MoveGuest(void);
+bool Coop_IsSimulatingGuest(void);
+uint16 *Coop_PrepareOverworldView(uint16 saved[4096], uint32 render_flags);
 void Coop_EndPlayers(void);
 bool Coop_EnterGuest(void);
 void Coop_LeaveGuest(void);

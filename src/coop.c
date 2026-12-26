@@ -33,6 +33,35 @@ static uint16 start_room;
 static int guest_x, guest_y;
 static bool host_sprite_visible;
 
+typedef struct MapScroll {
+  uint16 source, column, row, transition, area;
+  uint8 camera_delta[3];
+} MapScroll;
+
+static MapScroll guest_map_scroll;
+
+static void SaveMapScroll(MapScroll *scroll) {
+  scroll->source = map16_load_src_off;
+  scroll->column = map16_load_dst_off;
+  scroll->row = map16_load_var2;
+  scroll->transition = overworld_screen_transition;
+  scroll->area = current_area_of_player;
+  memcpy(scroll->camera_delta, byte_7E069E, sizeof(scroll->camera_delta));
+}
+
+static void LoadMapScroll(const MapScroll *scroll) {
+  map16_load_src_off = scroll->source;
+  map16_load_dst_off = scroll->column;
+  map16_load_var2 = scroll->row;
+  overworld_screen_transition = scroll->transition;
+  current_area_of_player = scroll->area;
+  memcpy(byte_7E069E, scroll->camera_delta, sizeof(scroll->camera_delta));
+}
+
+bool Coop_IsSimulatingGuest(void) {
+  return swapped;
+}
+
 // Each player has their own camera viewport. The game normally keeps the
 // primary player's viewport in the active registers, so swap it along with the
 // rest of the player state whenever the guest is simulated or rendered.
@@ -302,6 +331,7 @@ void Coop_BeginPlayers(void) {
     PlayerRegisters(&guest, false);
     // Both players begin at the primary player's viewport and then diverge.
     Viewport_Save(&s_viewports[kViewport_Guest]);
+    SaveMapScroll(&guest_map_scroll);
     if (!have_items)
       guest_items = Items();
     joined = have_items = true;
@@ -348,6 +378,12 @@ void Coop_MoveGuest(void) {
     Coop_SelectLocalViewport();
     return;
   }
+  bool overworld = !player_is_indoors;
+  MapScroll host_map_scroll;
+  if (overworld) {
+    SaveMapScroll(&host_map_scroll);
+    LoadMapScroll(&guest_map_scroll);
+  }
   Hud_ValidateLoadout();
   Hud_HandleItemSwitchInputs();
   Link_Main();
@@ -378,6 +414,10 @@ void Coop_MoveGuest(void) {
     memcpy(g_ram + 0xf0, host_pad, sizeof(host_pad));
     swapped = joined = active = false;
     return;
+  }
+  if (overworld) {
+    SaveMapScroll(&guest_map_scroll);
+    LoadMapScroll(&host_map_scroll);
   }
   // Restore the host viewport, then pick the viewport rendered by this system.
   Viewport_Select(kViewport_Main);
@@ -490,6 +530,43 @@ void Coop_EndPlayers(void) {
     PrepareGuestSprites();
     Coop_LeaveGuest();
   }
+}
+
+// The game streams BG2 into a 512x512 ring for the primary camera. Build
+// the visible part from the shared Map16 data for the camera being presented.
+uint16 *Coop_PrepareOverworldView(uint16 saved[4096], uint32 render_flags) {
+  Ppu *ppu = g_zenv.ppu;
+  const BgLayer *bg = &ppu->bgLayer[1];
+  if (!coop_guest_active || !active || main_module_index != 9 || submodule_index ||
+      ppu->mode != 1 || !bg->tilemapWider || !bg->tilemapHigher ||
+      bg->tilemapAdr > 0x7000)
+    return NULL;
+
+  uint16 *ring = ppu->vram + bg->tilemapAdr;
+  memcpy(saved, ring, 4096 * sizeof(*ring));
+  const uint16 *map8 = GetMap16toMap8Table();
+  int side = ppu->extraLeftRight;
+  int height = (render_flags & kPpuRenderFlags_Height240) ? 240 : 224;
+  int left = (BG2HOFS_copy - side) & ~7;
+  int top = BG2VOFS_copy & ~7;
+  for (int y = top; y < BG2VOFS_copy + height + 1; y += 8) {
+    int map_y = y - overworld_offset_base_y;
+    int row = (map_y & overworld_offset_mask_y) * 4;
+    int dst_y = ((y & 0x100) ? 0x800 : 0) + ((y & 0xf8) << 2);
+    for (int x = left; x < BG2HOFS_copy + 256 + side; x += 8) {
+      int map_x = (x >> 3) - overworld_offset_base_x;
+      int dst_x = ((x & 0x100) ? 0x400 : 0) + ((x & 0xf8) >> 3);
+      if ((unsigned)map_y >= overworld_offset_mask_y + 16u ||
+          (unsigned)map_x >= overworld_offset_mask_x + 2u) {
+        ring[dst_y + dst_x] = 0;
+        continue;
+      }
+      int tile = dung_bg2[row + ((map_x & overworld_offset_mask_x) >> 1)];
+      ring[dst_y + dst_x] = tile < 0xea8
+          ? map8[tile * 4 + ((map_y & 8) >> 2) + (map_x & 1)] : 0;
+    }
+  }
+  return ring;
 }
 
 void Coop_LocalHud(uint16 *dst) {

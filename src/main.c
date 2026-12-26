@@ -148,6 +148,8 @@ static SDL_HitTestResult HitTestCallback(SDL_Window *win, const SDL_Point *pt, v
 }
 
 static void DrawPpuFrameWithPerf() {
+  static uint16 saved_overworld_tilemap[4096];
+  uint16 *overworld_tilemap = Coop_PrepareOverworldView(saved_overworld_tilemap, g_ppu_render_flags);
 #ifdef PSP
   if (g_config.tile_renderer != kTileRenderer_Sdl) {
     // Native PSP rendering: tile/sprite data goes straight to the GE backbuffer.
@@ -183,6 +185,9 @@ static void DrawPpuFrameWithPerf() {
     RenderNumber(pixel_buffer + pitch * render_scale, pitch, g_curr_fps, render_scale == 4);
   g_renderer_funcs.EndDraw();
 #endif
+
+  if (overworld_tilemap)
+    memcpy(overworld_tilemap, saved_overworld_tilemap, sizeof(saved_overworld_tilemap));
 
   // Count complete presentations, including simulation, audio waits and vsync.
   if (g_display_perf || g_config.display_perf_title) {
