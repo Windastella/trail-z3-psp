@@ -31,22 +31,20 @@ bool Coop_EnterGuest(void);
 void Coop_LeaveGuest(void);
 void Coop_LocalHud(uint16 *dst);
 
-// Host-authoritative co-op (COOP_HOST_AUTHORITY.md): the guest never
-// simulates the world. It streams input upstream and renders the render state
-// the host sends every frame.
+// Host-authoritative co-op (COOP_HOST_AUTHORITY.md): the guest is a thin
+// client. It streams input upstream, renders the map locally and draws only
+// the two player sprites the host positions.
 bool Coop_IsRenderOnlyGuest(void);
-// Host: capture the render state of the frame that is about to be drawn.
-void Coop_CaptureWorldState(CoopWorldState *out);
-// Guest: push a streamed frame into ppu/dma, g_ram and the local overlays.
-void Coop_ApplyWorldState(const CoopWorldState *ws);
-// Host: encode + send the captured frame (called after the NMI of each frame).
+// Host: capture the per-frame position/config packet of the frame that is
+// about to be drawn (camera, background PPU config, the two player poses,
+// audio, and the room context when the room changed).
+void Coop_CapturePos(CoopPos *out);
+// Host: fill the room context (sent when the room changes).
+void Coop_FillRoomCtx(CoopRoomCtx *c);
+// Host: encode + send the captured packet (called after the NMI of each frame).
 void Coop_HostSendState(void);
 // Diagnostics (tests / bug reports).
 uint32 Coop_StateTick(void);
-int Coop_StateMismatches(void);
-// Guest: true when the applied render state hashes to the host's and no
-// resync is pending.
-bool Coop_StateSynced(void);
 typedef struct CoopMarker {
   int x, y;
   uint32 color;

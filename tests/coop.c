@@ -1,7 +1,7 @@
-// Host-authoritative co-op harness (COOP_HOST_AUTHORITY.md). Runs two real
-// Linux game loops: the host simulates and streams its render state, the guest
-// only renders it. Both log a pixel hash per state tick, and tests/coop.sh
-// compares them.
+// Thin-guest co-op harness (COOP_HOST_AUTHORITY.md). Runs two real Linux game
+// loops: the host simulates and streams only positions/config, the guest
+// rebuilds the map locally and draws the two player sprites. Both dump a
+// digest of their background VRAM, which tests/coop.sh compares.
 #include <SDL.h>
 #include <assert.h>
 #include <stdio.h>
@@ -9,6 +9,7 @@
 #include <sys/socket.h>
 #include "src/launcher.h"
 #include "src/coop.h"
+#include "src/coop_render.h"
 #include "src/zelda_rtl.h"
 #include "src/variables.h"
 #include "src/hud.h"
@@ -16,24 +17,12 @@
 
 static bool guest;
 static unsigned sends;
-static FILE *frame_log;
-static unsigned logged_frames;
 
 static void TouchFile(const char *path) {
   if (path != NULL && path[0] != '\0') {
     FILE *f = fopen(path, "wb");
     if (f != NULL)
       fclose(f);
-  }
-}
-
-static void WriteFile(const char *path, const char *text) {
-  if (path != NULL && path[0] != '\0') {
-    FILE *f = fopen(path, "wb");
-    if (f != NULL) {
-      fputs(text, f);
-      fclose(f);
-    }
   }
 }
 
@@ -58,7 +47,39 @@ static void WaitFile(const char *path, int ms) {
   }
 }
 
-// Packet kinds and reply flag of coop_net.c's GamePacket header.
+static uint32 Digest(const void *p, size_t n) {
+  const uint8 *b = (const uint8 *)p;
+  uint32 h = 2166136261u;
+  for (size_t i = 0; i < n; i++)
+    h = (h ^ b[i]) * 16777619u;
+  return h;
+}
+
+// Dump the parts of the background both peers must agree on. The animated
+// tile window (0x3b00-0x3d00) cycles with the host's animation timer, so it is
+// left out of the comparison.
+static void WriteBackgroundDigest(Ppu *pp) {
+  const char *path = getenv("ZELDA3_COOP_BGDIGEST");
+  if (path == NULL || path[0] == '\0')
+    return;
+  FILE *f = fopen(path, "w");
+  if (f == NULL)
+    return;
+  fprintf(f, "map=%08x chr=%08x chr2=%08x cg=%08x bg0=%x/%x/%d/%d/%d/%d bg1=%x/%d/%d/%d/%d\n",
+          Digest(pp->vram, 0x2000 * 2),
+          Digest(&pp->vram[0x2000], 0xb00 * 2),
+          Digest(&pp->vram[0x3d00], 0x300 * 2),
+          Digest(pp->cgram, sizeof(pp->cgram)),
+          pp->bgLayer[0].tilemapAdr, pp->bgLayer[0].tileAdr,
+          pp->bgLayer[0].tilemapWider, pp->bgLayer[0].tilemapHigher,
+          pp->bgLayer[0].hScroll, pp->bgLayer[0].vScroll,
+          pp->bgLayer[1].tilemapAdr, pp->bgLayer[1].tilemapWider,
+          pp->bgLayer[1].tilemapHigher, pp->bgLayer[1].hScroll,
+          pp->bgLayer[1].vScroll);
+  fclose(f);
+}
+
+// Packet kinds of coop_net.c's GamePacket header.
 enum {
   kPacket_SnapshotRequest = 3,
   kPacket_SnapshotData = 4,
@@ -66,7 +87,7 @@ enum {
 };
 
 // Drop two host snapshot chunks and duplicate a guest request, so the
-// retransmit paths stay covered.
+// snapshot retransmit paths stay covered.
 ssize_t __real_sendto(int, const void *, size_t, int, const struct sockaddr *, socklen_t);
 ssize_t __wrap_sendto(int fd, const void *buf, size_t len, int flags,
                       const struct sockaddr *addr, socklen_t addrlen) {
@@ -120,36 +141,6 @@ bool __wrap_Coop_Start(SessionRole role) {
   return ok;
 }
 
-// Hash of the PPU output for the frame that was just drawn. The rendered area
-// is the 256 columns plus the extended side columns both peers render.
-static uint32 HashFrame(const uint8 *pixels, size_t pitch, uint32 render_flags) {
-  int height = (render_flags & kPpuRenderFlags_Height240) ? 240 : 224;
-  int width = 256 + 2 * (int)g_zenv.ppu->extraLeftRight;
-  uint32 h = 2166136261u;
-  for (int y = 0; y < height; y++) {
-    const uint32 *row = (const uint32 *)(pixels + pitch * (size_t)y);
-    for (int x = 0; x < width; x++)
-      h = (h ^ row[x]) * 16777619u;
-  }
-  return h;
-}
-
-void __real_ZeldaDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags);
-void __wrap_ZeldaDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
-  __real_ZeldaDrawPpuFrame(pixel_buffer, pitch, render_flags);
-  if (frame_log == NULL) {
-    const char *path = getenv("ZELDA3_COOP_FRAMES");
-    if (path != NULL && path[0] != '\0')
-      frame_log = fopen(path, "w");
-  }
-  if (frame_log != NULL) {
-    fprintf(frame_log, "%u %08x\n", (unsigned)Coop_StateTick(),
-            HashFrame(pixel_buffer, pitch, render_flags));
-    if (++logged_frames % 32 == 0)
-      fflush(frame_log);
-  }
-}
-
 // Reach the first controllable interior using the bundled reference inputs and
 // seed the state the host streams from.
 static void HostSetupTestState(void) {
@@ -168,7 +159,7 @@ static void HostSetupTestState(void) {
 
 bool __real_Coop_Frame(uint16 *input);
 bool __wrap_Coop_Frame(uint16 *input) {
-  static unsigned tick, arrival;
+  static unsigned tick;
   static uint16 guest_start_x, guest_start_y;
   static bool guest_seen, guest_moved;
   const char *done_host = getenv("ZELDA3_COOP_DONE_HOST");
@@ -180,7 +171,7 @@ bool __wrap_Coop_Frame(uint16 *input) {
     assert(g_zenv.sram[0] == (guest ? 0x5a : 42));
     ZeldaWriteSram();
     if (guest) {
-      // The guest never simulates: everything it has is the host's snapshot.
+      // The guest never simulates the world.
       assert(Coop_IsRenderOnlyGuest());
       assert(main_module_index == 7 && submodule_index == 0);
     } else {
@@ -191,18 +182,26 @@ bool __wrap_Coop_Frame(uint16 *input) {
   }
 
   SDL_Event quit = {.type = SDL_QUIT};
+  if (tick == 24) {
+    // Both peers have settled: dump the background they render.
+    WriteBackgroundDigest(g_zenv.ppu);
+    if (guest) {
+      // The guest rebuilt the room locally and draws only the two players.
+      assert(CoopRender_RoomLoaded());
+      assert(g_zenv.ppu->player2Count > 0);
+    }
+  }
   if (guest) {
     if (FileExists(done_host)) {
-      // The guest's render state must have caught up with the host's.
-      assert(Coop_StateSynced());
+      CoopRender_RoomLoaded();
       TouchFile(done_guest);
       SDL_PushEvent(&quit);
       tick++;
       return true;
     }
   } else if (FileExists(done_guest)) {
+    // The host resolved the guest's short walk itself.
     assert(guest_moved);
-    assert(arrival != 0);
     SDL_PushEvent(&quit);
     tick++;
     return true;
@@ -210,7 +209,6 @@ bool __wrap_Coop_Frame(uint16 *input) {
   assert(tick < 600);
 
   if (!guest) {
-    // Host: stand still and let the guest's input drive the shared world.
     if (!guest_seen) {
       CoopParty p = Coop_Party();
       if (p.guest_x || p.guest_y) {
@@ -222,23 +220,13 @@ bool __wrap_Coop_Frame(uint16 *input) {
       CoopParty p = Coop_Party();
       guest_moved = p.guest_x != guest_start_x || p.guest_y != guest_start_y;
     }
-    // The guest walks out of the dungeon; the host's simulation follows and
-    // the guest must render the new room.
-    if (!arrival && main_module_index == 9 && !submodule_index && g_zenv.ppu->player2Count) {
-      arrival = tick;
-      char buf[32];
-      snprintf(buf, sizeof(buf), "%u", tick);
-      WriteFile(getenv("ZELDA3_COOP_ARRIVED"), buf);
-      fprintf(stderr, "host reached the overworld at tick %u\n", tick);
-    }
-    if (arrival && tick >= arrival + 60)
+    if (tick >= 60)
       TouchFile(done_host);
   }
 
-  // Direction phases keyed by the streamed state tick so both peers agree on
-  // when the guest changes direction.
-  unsigned phase = guest ? Coop_StateTick() : tick;
-  uint16 direction = phase < 14 ? 0x40 : phase < 20 ? 0x60 : 0x20;
+  // The guest walks down briefly so the host resolver moves it and both
+  // player sprites are in play; it never leaves the room.
+  uint16 direction = (tick >= 4 && tick < 14) ? 0x20 : 0;
   *input = guest ? direction : 0;
   bool ok = __real_Coop_Frame(input);
   tick++;

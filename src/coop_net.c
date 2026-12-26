@@ -1,5 +1,6 @@
 #include <SDL.h>
 #include "coop.h"
+#include "coop_render.h"
 #include "zelda_rtl.h"
 #include "variables.h"
 #include "audio.h"
@@ -53,23 +54,19 @@ static uint32 join_generation;
 static uint32 join_base;
 #endif
 
-// Host: mirrors of what the guest holds + frame sequence; guest: the state
-// being assembled and the state it currently renders.
-static CoopStateStream state_stream;
-static CoopWorldState host_state, guest_state;
-static uint8 state_payload[kCoopState_MaxPayload];
-static uint32 state_seq;      // host: last sent, guest: last applied
+// Host: the position packet being built; guest: the frame being assembled.
+static CoopPos host_pos;
+static uint8 pos_payload[kCoop_MaxPayload];
+static uint32 state_seq;      // host: frames sent
 static uint32 state_tick;     // host: last sent, guest: last applied
 static uint32 guest_input_seq;
+static int16 last_sent_room = -1;
+static uint8 last_sent_module = 0xff;
 
-// Guest: reassembly of a (possibly chunked) state payload.
+// Guest: reassembly of a (possibly chunked) frame.
 static uint32 asm_seq, asm_total;
 static int asm_have;
-static uint8 asm_payload[kCoopState_MaxPayload];
-static bool guest_want_resync;
-static uint32 guest_mismatch_frames;
-static uint32 guest_resync_ms;
-static int state_mismatches;
+static uint8 asm_payload[kCoop_MaxPayload];
 
 #ifdef PSP
 static void SendPacket(const GamePacket *p, int size) { Adhoc_SendGame(p, size); }
@@ -125,18 +122,7 @@ static void SendGuestInput(uint16 input) {
   SendPacket(&out, (int)offsetof(GamePacket, data));
 }
 
-static void SendResyncRequest(void) {
-  GamePacket out;
-  memset(&out, 0, sizeof(out));
-  out.magic = kGameMagic;
-  out.game = game_id;
-  out.kind = kPacket_Resync;
-  out.sequence = state_seq;
-  out.reply = 0;
-  SendPacket(&out, (int)offsetof(GamePacket, data));
-}
-
-// Host: take the newest input and resync packets the guest queued.
+// Host: take the newest input packets the guest queued.
 static void HostReceivePackets(void) {
   int header = (int)offsetof(GamePacket, data);
   for (int n = 0; n < kMaxPacketsPerTick; n++) {
@@ -144,73 +130,25 @@ static void HostReceivePackets(void) {
     int len = ReceivePacketNonBlocking(&in);
     if (len < header || in.magic != kGameMagic || in.reply != 0 || in.game != game_id)
       break;
-    if (in.kind == kPacket_Input) {
-      if ((int32)(in.sequence - guest_input_seq) > 0) {
-        guest_input_seq = in.sequence;
-        coop_guest_input = in.input;
-      }
-    } else if (in.kind == kPacket_Resync) {
-      // The guest's state is not the host's: rebuild it from zero.
-      CoopStateStream_ResetHost(&state_stream);
+    if (in.kind == kPacket_Input &&
+        (int32)(in.sequence - guest_input_seq) > 0) {
+      guest_input_seq = in.sequence;
+      coop_guest_input = in.input;
     }
   }
 }
 
-// Guest: ask the host to rebuild the stream from zero. Retried until the host
-// answers with a resync frame.
-static void GuestStartResync(void) {
-  guest_want_resync = true;
-  guest_resync_ms = SDL_GetTicks() - kResyncRetryMs;
+static void GuestApplyPacket(uint32 seq, int len) {
+  CoopPos p;
+  if (CoopPos_Decode(asm_payload, len, &p) < 0 || p.seq != seq)
+    return;
+  state_tick = p.seq;
+  CoopRender_ApplyPos(&p);
 }
 
-static void GuestApplyPayload(uint32 seq, int len) {
-  CoopStateFrame frame;
-  if (!CoopState_ParseHeader(asm_payload, len, &frame) || frame.seq != seq) {
-    GuestStartResync();
-    return;
-  }
-  if (state_seq != 0 && (int32)(frame.seq - state_seq) <= 0)
-    return;  // already applied
-  bool resync_frame = (frame.flags & kCoopStateFlag_Resync) != 0;
-  bool gap = state_seq != 0 && frame.seq != state_seq + 1;
-  if (resync_frame) {
-    // The host dropped its mirrors, so its deltas are relative to zero.
-    memset(&guest_state, 0, sizeof(guest_state));
-    memset(g_zenv.ppu->vram, 0, sizeof(g_zenv.ppu->vram));
-    memset(g_zenv.sram, 0, kCoopState_SramBytes);
-    guest_want_resync = false;
-    guest_mismatch_frames = 0;
-  }
-  bool matched = false;
-  if (CoopStateStream_Apply(asm_payload, len, &frame, &guest_state,
-                            g_zenv.ppu->vram, g_zenv.sram, &matched) < 0) {
-    GuestStartResync();
-    return;
-  }
-  state_seq = frame.seq;
-  state_tick = guest_state.tick;
-  Coop_ApplyWorldState(&guest_state);
-  if (matched) {
-    guest_mismatch_frames = 0;
-  } else {
-    // VRAM/SRAM deltas are budgeted, so a large change (room transition) takes
-    // several frames to arrive; only a mismatch that outlives the drain is a
-    // real divergence.
-    state_mismatches++;
-    if (++guest_mismatch_frames >= kMismatchResyncFrames) {
-      guest_mismatch_frames = 0;
-      GuestStartResync();
-    }
-  }
-  // A resync frame describes the state from zero, so a gap before it does not
-  // matter; any other gap means a delta was lost.
-  if (gap && !resync_frame)
-    GuestStartResync();
-}
-
-// Guest: assemble + apply host state frames. Blocks until at least one
-// complete frame has been applied, then drains whatever else is queued so a
-// slow guest applies every delta in order instead of skipping frames.
+// Guest: assemble + apply host frames. Blocks until at least one complete
+// frame has been applied, then drains whatever else is queued so the guest
+// never skips a room change.
 static bool GuestFrame(uint16 input) {
   int header = (int)offsetof(GamePacket, data);
   uint32 start = SDL_GetTicks();
@@ -224,10 +162,6 @@ static bool GuestFrame(uint16 input) {
     if (now - last_send >= kInputRetryMs) {
       SendGuestInput(input);
       last_send = now;
-    }
-    if (guest_want_resync && now - guest_resync_ms >= kResyncRetryMs) {
-      SendResyncRequest();
-      guest_resync_ms = now;
     }
     GamePacket in;
     int len = applied ? ReceivePacketNonBlocking(&in) : ReceivePacket(&in);
@@ -262,7 +196,7 @@ static bool GuestFrame(uint16 input) {
       continue;
     asm_seq = 0;
     asm_have = 0;
-    GuestApplyPayload(seq, (int)total);
+    GuestApplyPacket(seq, (int)total);
     applied = true;
   }
   return true;
@@ -295,13 +229,22 @@ void Coop_HostSendState(void) {
     return;  // local second keyboard: no peer to stream to
 #endif
   int header = (int)offsetof(GamePacket, data);
-  Coop_CaptureWorldState(&host_state);
-  host_state.tick = ++state_tick;
-  int n = CoopStateStream_Build(&state_stream, &host_state, g_zenv.vram, g_zenv.sram,
-                                state_payload, (int)sizeof(state_payload));
-  if (n < 0)
+  Coop_CapturePos(&host_pos);
+  host_pos.seq = ++state_seq;
+  state_tick = state_seq;
+  // The room context goes out once per room: that is all the guest needs to
+  // rebuild the room's background locally.
+  if (host_pos.room != last_sent_room || host_pos.module != last_sent_module) {
+    host_pos.has_room_ctx = 1;
+    Coop_FillRoomCtx(&host_pos.room_ctx);
+    last_sent_room = (int16)host_pos.room;
+    last_sent_module = host_pos.module;
+  } else {
+    host_pos.has_room_ctx = 0;
+  }
+  int n = CoopPos_Encode(&host_pos, pos_payload, (int)sizeof(pos_payload));
+  if (n <= 0)
     return;
-  state_seq = state_stream.seq;
   for (int off = 0; off < n; off += kChunk) {
     int chunk = IntMin(kChunk, n - off);
     GamePacket out;
@@ -313,7 +256,7 @@ void Coop_HostSendState(void) {
     out.total = (uint32)n;
     out.features = (uint32)off;
     out.reply = 1;
-    memcpy(out.data, state_payload + off, (size_t)chunk);
+    memcpy(out.data, pos_payload + off, (size_t)chunk);
     SendPacket(&out, header + chunk);
   }
 }
@@ -324,14 +267,6 @@ bool Coop_IsRenderOnlyGuest(void) {
 
 uint32 Coop_StateTick(void) {
   return state_tick;
-}
-
-int Coop_StateMismatches(void) {
-  return state_mismatches;
-}
-
-bool Coop_StateSynced(void) {
-  return !guest_want_resync && guest_mismatch_frames == 0;
 }
 
 static bool GuestJoinAndReceiveSnapshot(void) {
@@ -563,12 +498,11 @@ static bool HostAcceptGuestJoin(const GamePacket *join) {
   coop_guest_active = true;
   coop_guest_input = first.input;
   guest_input_seq = first.sequence;
-  // The guest just loaded the snapshot the host sent, so that state is the
-  // baseline for every delta that follows.
+  // Force a room context on the first frame so the guest loads the room the
+  // snapshot left it in.
   state_tick = 0;
-  Coop_CaptureWorldState(&host_state);
-  host_state.tick = 0;
-  CoopStateStream_SyncHost(&state_stream, &host_state, g_zenv.vram, g_zenv.sram);
+  last_sent_room = -1;
+  last_sent_module = 0xff;
   return true;
 }
 
@@ -595,18 +529,11 @@ static void PollPspHostSession(void) {
 // Guest: the loaded snapshot left ppu/dma/g_ram equal to the host's state at
 // join time, which is the baseline the host's deltas are relative to.
 static void GuestInitState(void) {
-  memset(&guest_state, 0, sizeof(guest_state));
-  Coop_CaptureWorldState(&guest_state);
-  guest_state.tick = 0;
-  guest_state.seq = 0;
   state_seq = 0;
   state_tick = 0;
   guest_input_seq = 0;
   asm_seq = asm_total = 0;
   asm_have = 0;
-  guest_want_resync = false;
-  guest_mismatch_frames = 0;
-  state_mismatches = 0;
 }
 
 bool Coop_Start(SessionRole role) {
@@ -713,8 +640,7 @@ void Coop_Stop(void) {
   guest_input_seq = 0;
   asm_seq = asm_total = 0;
   asm_have = 0;
-  guest_want_resync = false;
-  guest_mismatch_frames = 0;
-  memset(&state_stream, 0, sizeof(state_stream));
-  memset(&guest_state, 0, sizeof(guest_state));
+  last_sent_room = -1;
+  last_sent_module = 0xff;
+  memset(&host_pos, 0, sizeof(host_pos));
 }

@@ -65,13 +65,14 @@ or reduced:
 Replace the two-way `ExchangeGameplay` with two independent one-way streams.
 
 Implemented packet kinds: `kPacket_Input` (guest → host: held buttons + input
-sequence, resent every ~16 ms while the guest waits), `kPacket_State`
-(host → guest: one chunk of a frame payload: `sequence` = frame seq, `total` =
-payload length, `features` = chunk offset), `kPacket_Resync` (guest → host:
-drop the mirrors and rebuild from zero). The host drains its queue
-non-blockingly every tick and streams one payload per frame after its NMI; the
-guest blocks for at least one complete frame per tick and then drains whatever
-else is queued so it applies every delta in order.
+sequence, resent every ~16 ms while the guest waits) and `kPacket_State`
+(host → guest: one chunk of a `CoopPos` frame, `sequence` = frame seq, `total`
+= payload length, `features` = chunk offset). The host drains its queue
+non-blockingly every tick and streams one frame after its NMI; the guest blocks
+for at least one complete frame per tick and then drains whatever else is
+queued so it never misses a room change. The frame is self-contained
+(latest-wins): no mirrors, no resync, no hashes — a lost packet costs one frame
+of staleness and the next frame repairs it.
 
 ### 3.1 Guest → Host (upstream, ~60 Hz, ~12 B payload)
 
@@ -118,144 +119,80 @@ and `ZeldaSaveSnapshot` / `ZeldaLoadSnapshot` (`src/zelda_rtl.c:933-956`). This
 remains the initial sync. After join, steady state uses the delta streams above
 instead of a full 200 KB snapshot.
 
-## 4. Render-state transfer (new `src/coop_state.c`)
+## 4. Thin-guest stream (`src/coop_state.{h,c}`, `src/coop_render.{h,c}`)
 
-Because the guest shows the host's exact viewport, the guest reproduces the
-host's frame from streamed PPU state. This is the main new engineering piece.
+The first cut streamed the full render state (PPU registers, OAM, CGRAM,
+HDMA table, VRAM/SRAM deltas). Testing showed that approach produces guest
+artifacts: VRAM deltas are budgeted so the guest trails during room
+transitions, and any resync wipes the screen. It also cost ~700 B/frame.
 
-### 4.1 What the guest renderer actually reads
+The model was therefore flipped to a **thin guest**:
 
-From `ZeldaDrawPpuFrameWithCallback` (`src/zelda_rtl.c:183-226`) and
-`PspRenderer_RenderFrame` (`src/platform/psp/psp_renderer.c:1092-1141`):
+- The guest **renders the map itself** from its own copy of the game data. No
+  VRAM, CGRAM, OAM or map state is streamed.
+- The host streams **only positions/config**, ~200 B/frame (was ~700 B).
+- The guest renders **only the two player sprites**. No enemies, NPCs,
+  ancilla or overlays are drawn on the guest.
 
-- `g_zenv.ppu` fields (see `snes/ppu.h:72-174`): `screenEnabled`,
-  `screenWindowed`, `mosaic*`, `objTileAdr1/2`, `objSize`, `window1/2*`,
-  `windowsel`, color-math fields, `forcedBlank`, `brightness`, `mode`,
-  `bgLayer[].hScroll/vScroll` + `tilemapWider/Higher/tilemapAdr/tileAdr`,
-  `m7*`, `oam[0x110]`, `cgram[0x100]`, `vram[0x8000]`, `extraLeftRight`,
-  `renderFlags`, `player2*`.
-- HDMA/Mode7/IRQ scalars used by the shared traversal: `HDMAEN_copy`,
-  `g_zenv.dma` channel 6/7 tables (`kMapModeHdma0/1`, `kAttractIndirectHdmaTab`,
-  `hdma_table_dynamic`), `irq_flag`, `selectfile_var8` (BG3 IRQ scroll).
-- `g_ppu_render_flags`, `g_snes_width`, `g_snes_height` (set locally from
-  config; not streamed).
-
-The guest does **not** need `g_ram` simulation state for rendering, except the
-small HUD item overlay (kept local) and the HDMA/IRQ scalars above.
-
-### 4.2 State frame struct (proposed)
-
-```c
-typedef struct CoopWorldState {
-  uint32 tick, seq;
-  // PPU register subset (snes/ppu.h) — ~96 B
-  uint8  screenEnabled[2], screenWindowed[2], mosaicEnabled, mosaicSize;
-  uint16 objTileAdr1, objTileAdr2; uint8 objSize;
-  uint8  window1left, window1right, window2left, window2right; uint32 windowsel;
-  uint8  clipMode, preventMathMode; bool addSubscreen, subtractColor, halfColor;
-  uint8  mathEnabled; uint8 fixedColorR, fixedColorG, fixedColorB;
-  bool   forcedBlank; uint8 brightness, mode;
-  BgLayer bgLayer[4];       // scroll + tilemap flags
-  int16  m7matrix[8]; bool m7largeField, m7charFill, m7xFlip, m7yFlip;
-  uint8  extraLeftRight, renderFlags;
-  uint8  irq_flag, selectfile_var8, hdma_en_copy;
-  // dynamic render buffers
-  uint16 oam[0x110];        // 544 B
-  uint16 cgram[0x100];      // delta-coded; 512 B raw
-  uint8  player2Count; uint16 player2Oam[24], player2Tiles[0x1b0];
-  uint8  player2Sizes[12];
-  // echo for prediction/reconciliation
-  int16  guest_x, guest_y; uint8 guest_anim, guest_dir;
-} CoopWorldState;
-```
-
-Implemented in `src/coop_state.h` as `CoopWorldState` with
-`CoopState_Capture` / `CoopState_Apply` (`src/coop_state.c`). Decisions baked
-in:
-
-- HDMA channel 6/7 state is reduced to the fields `SimpleHdma_Init` reads
-  (`aAdr, aBank, bAdr, mode, indBank, indirect`); `hdmaActive` is not carried
-  because `dma_startDma(HDMAEN_copy, true)` derives it on the guest from
-  `hdma_en_copy`. The *contents* of `hdma_table_dynamic` (g_ram+0x1DBA0, the
-  source behind 0x1b00/0x1be0/0x1bf0) travel as a changed-word delta; without
-  it the guest would render the host's HDMA effects (text boxes, mode-7 zoom)
-  from stale RAM.
-- The g_ram render scalars (`irq_latch` = `irq_flag`, `bg3_irq_scroll` =
-  `selectfile_var8`, `hdma_en_copy` = `HDMAEN_copy`) are carried in the struct;
-  the guest frame loop writes them into g_ram before rendering
-  (`CoopState_Apply` does not touch g_ram). The fields are named differently
-  from the g_ram macros because `variables.h` defines those as macros.
-- The side space (`extraLeftCur/RightCur/BottomCur`) is streamed instead of
-  being recomputed: the host derives it from g_ram at capture time (the PPU's
-  own copy is one frame stale) and the guest applies it verbatim and skips
-  `ConfigurePpuSideSpace()` in the shared traversal.
-- Audio commands the host NMI consumed (`music_control`, `sound_effect_*`) are
-  captured by the host NMI before it clears them and replayed by the guest's
-  audio NMI, so music and sound effects follow the host without a simulation.
-- Off-screen player markers travel as viewport-relative coordinates
-  (`markerMask` + per-player x/y); each device clamps them to its own window.
-- `CoopState_Apply` bumps `ppu->paletteVersion` only when `cgram` changed, so
-  `PpuBeginDrawing` rebuilds its color/blend caches. Tile caches are per-frame
-  (keyed by `tileCacheGen`), so VRAM deltas need no extra invalidation.
-- `brightness` changes are handled by `PpuBeginDrawing` itself.
-- `tick`/`seq` and the `guest_*` echo fields are caller-owned; capture leaves
-  them untouched. `Coop_CaptureWorldState` (`src/coop.c`) fills the g_ram
-  derived fields, the markers, the audio commands and the guest echo.
-- The player-2 sprite arrays are zeroed by capture when `player2Count == 0` so
-  two peers without a guest sprite hash identically (nothing is drawn from
-  them).
-
-### 4.3 VRAM delta
-
-- Host keeps `uint16 vram_mirror[0x8000]` (what the guest last received).
-- Each frame diff `ppu->vram` against the mirror; emit runs
-  `{ uint16 offset, uint16 len, uint16 data[len] }` under a per-frame byte
-  budget (`CoopState_DiffVramBudget`). The mirror only advances for the runs
-  that were written, so a big change (room transition) drains over several
-  frames instead of one burst; runs are split at the budget boundary.
-- Join/resync baseline is the state at join (`CoopStateStream_SyncHost` after
-  the snapshot). A resync request (`kPacket_Resync`) makes the host drop its
-  mirrors (`CoopStateStream_ResetHost`): the next payload carries
-  `kCoopStateFlag_Resync`, the guest zeroes its VRAM/SRAM/state and the deltas
-  rebuild everything from zero.
-
-### 4.4 SRAM delta
-
-- Host keeps `sram_mirror[8192]`, sends changed 32-byte blocks under the same
-  per-frame budget (`CoopState_DiffSramBudget`).
-- Guest applies to `g_zenv.sram`; the guest menu reads this mirror (§6).
-
-### 4.5 Bandwidth budget (steady state, 60 Hz)
-
-Each host frame builds one payload (`CoopStateStream_Build`), sent as
-`kPacket_State` chunks of 1024 payload bytes:
+### 4.1 `CoopPos` (every frame, ~200 B)
 
 ```
-16 B payload header { seq, state_len, vram_len, sram_len, flags, hash }
-CoopState frame   (CoopState_EncodeFrame)
-VRAM delta        (0..budget)
-SRAM delta        (0..budget, whatever the VRAM delta left over)
+u32 seq
+u8  module, submodule
+u16 room
+u8  tm, ts, bgmode, mosaic, inidisp, cgwsel, cgadsub
+u8  coldata[3], sc[4] (BG1SC..BG4SC), anim_phase
+i16 bg1h, bg1v, bg2h, bg2v            // camera scroll
+u8  extra_left, extra_right, extra_bottom
+CoopLinkPose host, guest              // 12 OAM entries + Link gfx selector
+u8  music, sfx_ambient, sfx1, sfx2    // audio commands the host NMI consumed
+u8  dyn_flags[8]                      // reserved: doors/torches/water/layer fx
+u8  has_room_ctx; CoopRoomCtx room_ctx // only when the room changed
 ```
 
-`CoopState_EncodeFrame`/`CoopState_DecodeFrame` (`CoopStateEncoder` holds the
-host mirrors) pack the per-frame `CoopWorldState` part:
+`CoopLinkPose` carries Link's 12 sprite entries (x, y, charnum, attr, extended
+bits) plus the `link_dma_*` inputs that select Link's tile graphics
+(`NMI_PreparePlayerGraphics`), so each device picks the same tiles from its own
+`kLinkGraphics`.
 
-- Fixed part (scalars + audio + markers + `oam[0x110]` + empty CGRAM/HDMA
-  deltas + player-2 flag): **690 B**.
-- CGRAM: changed-word delta stream (6 B per changed run word).
-- `hdma_table_dynamic`: changed-word delta stream (same format).
-- Player-2 pose: 1-byte flag; when changed adds **925 B** (count + OAM +
-  tiles + sizes).
-- VRAM + SRAM deltas share `kCoopState_DeltaBudget` (6144 B/frame); the whole
-  payload is capped at `kCoopState_MaxPayload` (8192 B).
-- `hash`: FNV-1a over the canonical (zero-mirror) encoding of the state frame
-  plus VRAM and SRAM — the guest recomputes it after applying and treats a
-  mismatch that outlives the delta drain (120 frames) as a broken stream.
+### 4.2 Room context (`CoopRoomCtx`, room change only, 13 B)
 
-Steady state ≈ 708 B/frame (header + 690 + two empty deltas) ≈ 42 KB/s, one
-packet. Room transitions spill into several packets/frames; the guest applies
-every frame in sequence (it drains queued state frames instead of skipping
-them) so a slower guest never loses a delta.
+`room, module, submodule, floor, palace, main_theme, quadrant_size, doorway,
+flags (lights out / dark lantern), palette_swap, hud_pal, entrance`.
+
+Sent once per room so the guest can rebuild that room locally; it is the only
+"map state" on the wire and it is far smaller than the room's tile data.
+
+### 4.3 Guest renderer (`src/coop_render.c`)
+
+- **Room change** (`CoopRoomCtx` arrives): run the game's own room loader on the
+  guest: `Dungeon_LoadAndDrawRoom()` (header + tilemap + the four BG1/BG2
+  quadrant uploads straight into the guest's VRAM), `DecompressAnimatedDungeonTiles`,
+  `InitializeTilesets()` (CHR from the room's tileset themes), `Dungeon_LoadPalettes()`
+  (palette into CGRAM). No entity spawns.
+- **Every frame** (`CoopRender_ApplyPos`): write the streamed background PPU
+  registers with `zelda_ppu_write` (TM/TS/BGMODE/MOSAIC/INIDISP/CGWSEL/CGADSUB/
+  COLDATA/BG1SC..BG4SC/BG1..2 HOFS/VOFS), side space, the animated-tile phase
+  (copies `g_ram[0xa680 + phase*0x400]` into `animated_tile_vram_addr` like
+  `NMI_DoUpdates`), the two player poses, and the audio commands. HDMA/IRQ are
+  forced off (no HDMA effects on the guest).
+- **Host player**: 12 entries in `ppu->oam` at slots 0..11 + Link's tiles
+  uploaded into VRAM (the same copies `NMI_DoUpdates` does).
+- **Guest player**: the private `ppu->player2Oam/player2Tiles/player2Sizes`
+  buffers (both Links share the same OAM charnums).
+- The guest frame loop is unchanged from Phase 1: no `Module_MainRouting`, no
+  NMI uploads/register writes, only the audio NMI.
+
+### 4.4 Validation (`tests/coop.c` / `tests/coop.sh`)
+
+Both peers dump a digest of the background they render: BG tilemaps
+(`vram[0..0x2000)`), static CHR (`vram[0x2000..0x3b00)` and
+`vram[0x3d00..0x4000)`, excluding the animated-tile window), CGRAM and the
+BG1/BG2 layer config. `coop.sh` diffs the two: with the guest rebuilding the
+room locally the digests are identical for the dungeon room the harness uses.
+The harness also asserts the guest loaded the room (`CoopRender_RoomLoaded`),
+that it draws a guest sprite, that the host resolved the guest's short walk,
+that snapshot retransmits still work, and that the guest's SRAM stays untouched.
 
 ## 5. Guest movement authority + viewport clamp
 
@@ -417,10 +354,28 @@ up automatically by the wildcard build (`Makefile:2`).
     peers and compare them per state tick (plus snapshot retransmit drops, the
     guest's SRAM isolation, host-side guest movement and a host-initiated
     dungeon → overworld transition).
-  - **Deliberately not done yet:** the guest still shares the host's camera
-    through `Coop_MoveGuest` (guest camera scroll, guest-initiated transition
-    paths, shared-menu handoff) — that is Phase 2/3. The guest's own HUD item
-    and private menu are Phase 3.
+  - **Superseded by Phase 1b (thin guest)** below: streaming the full render
+    state (PPU registers, OAM, CGRAM, HDMA table, VRAM/SRAM deltas) produced
+    guest artifacts (VRAM delta lag during room transitions, resync wipes) and
+    cost ~700 B/frame, so the model was flipped to a guest-rendered map with a
+    position-only stream.
+- **Phase 1b — thin guest (map rendered by the guest).**
+  - **Done:** `CoopPos` (§4.1) replaces the render-state frame: ~200 B/frame
+    with camera, background PPU config, the two Link poses, audio and room
+    change context. `src/coop_render.c` rebuilds the dungeon room locally on the
+    guest (`Dungeon_LoadAndDrawRoom` + `InitializeTilesets` +
+    `Dungeon_LoadPalettes`), applies the streamed background registers and the
+    animated-tile phase each frame, and draws only the two player sprites
+    (host pose in `ppu->oam` + VRAM tiles, guest pose in the `player2`
+    buffers). Removed: the render-state codec, VRAM/SRAM deltas, hash and
+    resync. `tests/coop.sh` compares the host's and guest's background digests
+    (tilemaps, static CHR, CGRAM, BG layer config) — identical for the dungeon
+    room — plus room load, guest sprite, host-resolved guest movement, snapshot
+    retransmit and SRAM isolation.
+  - **Not yet (next phases):** overworld/dark-world background (module 9/11),
+    dynamic background flags (`dyn_flags`: doors, torches, water, layer
+    effects — the field exists, currently zero), special rooms/cutscenes,
+    HUD rendering on the guest, and the host-side markers on the guest.
 - **Phase 2 — movement resolver + clamp.** Host resolves guest movement from
   `coop_guest_input` with the viewport clamp; remove guest transition paths
   (`dungeon.c`/`overworld.c`); delete `Coop_MoveGuest`'s camera/scroll/menu.

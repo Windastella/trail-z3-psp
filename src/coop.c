@@ -35,10 +35,6 @@ static bool host_sprite_visible;
 
 uint8 coop_audio_music, coop_audio_ambient, coop_audio_sfx1, coop_audio_sfx2;
 
-// Markers streamed to a render-only guest (viewport-relative).
-static uint8 s_guest_marker_mask;
-static int16 s_guest_marker_x[2], s_guest_marker_y[2];
-
 typedef struct MapScroll {
   uint16 source, column, row, transition, area;
   uint8 camera_delta[3];
@@ -486,6 +482,13 @@ static void Coop_ProjectGuestView(int link_oam_base) {
   }
 }
 
+// Link tile-graphics selector for the guest player, captured while the guest's
+// registers are live (PrepareGuestSprites) so the guest can pick the same
+// tiles locally.
+static uint16 guest_dma_graphics_index, guest_dma_var1, guest_dma_var2;
+static uint8 guest_dma_var3, guest_dma_var4, guest_dma_var5, guest_dma_pushed_blocks;
+static uint16 guest_dma_var6, guest_dma_var7, guest_dma_travel_bird;
+
 // LinkOam_Main and the graphics selector normally share twelve sprite entries
 // and one set of tile uploads. Capture the guest's pose in private PPU storage.
 static void PrepareGuestSprites(void) {
@@ -496,6 +499,16 @@ static void PrepareGuestSprites(void) {
     oam_buf[i].y = 0xf0;
   LinkOam_Main();
   NMI_PreparePlayerGraphics();
+  guest_dma_graphics_index = link_dma_graphics_index;
+  guest_dma_var1 = link_dma_var1;
+  guest_dma_var2 = link_dma_var2;
+  guest_dma_var3 = link_dma_var3;
+  guest_dma_var4 = link_dma_var4;
+  guest_dma_var5 = link_dma_var5;
+  guest_dma_pushed_blocks = pushedblocks_some_index;
+  guest_dma_var6 = dma_var6;
+  guest_dma_var7 = dma_var7;
+  guest_dma_travel_bird = flag_travel_bird;
   guest_x = (int16)(link_x_coord - BG2HOFS_copy2);
   guest_y = (int16)(link_y_coord - BG2VOFS_copy2);
   int base = sort_sprites_offset_into_oam_buffer >> 2;
@@ -578,7 +591,7 @@ void Coop_EndPlayers(void) {
 }
 
 // Viewport-relative marker positions for both players (bit0 = host, bit1 =
-// guest). Shared by the host overlay and the state frame it sends.
+// guest). Host-only overlay.
 static int RelativeMarkers(int16 xs[2], int16 ys[2]) {
   int mask = 0;
   if (host_sprite_visible) {
@@ -594,54 +607,132 @@ static int RelativeMarkers(int16 xs[2], int16 ys[2]) {
   return mask;
 }
 
-void Coop_CaptureWorldState(CoopWorldState *out) {
+// Link tile-graphics selector for the guest player, captured while the guest's
+// registers are live (PrepareGuestSprites).
+
+static void CapturePoseInputs(CoopLinkPose *p) {
+  p->graphics_index = link_dma_graphics_index;
+  p->var1 = link_dma_var1;
+  p->var2 = link_dma_var2;
+  p->var3 = link_dma_var3;
+  p->var4 = link_dma_var4;
+  p->var5 = link_dma_var5;
+  p->pushed_blocks_index = pushedblocks_some_index;
+  p->var6 = dma_var6;
+  p->var7 = dma_var7;
+  p->travel_bird = flag_travel_bird;
+}
+
+static void CaptureGuestPoseInputs(CoopLinkPose *p) {
+  p->graphics_index = guest_dma_graphics_index;
+  p->var1 = guest_dma_var1;
+  p->var2 = guest_dma_var2;
+  p->var3 = guest_dma_var3;
+  p->var4 = guest_dma_var4;
+  p->var5 = guest_dma_var5;
+  p->pushed_blocks_index = guest_dma_pushed_blocks;
+  p->var6 = guest_dma_var6;
+  p->var7 = guest_dma_var7;
+  p->travel_bird = guest_dma_travel_bird;
+}
+
+// Host player: the 12 Link OAM entries the host is about to draw.
+static void CaptureHostPose(CoopLinkPose *p) {
+  int base = sort_sprites_offset_into_oam_buffer >> 2;
+  if (base > 128 - kCoop_MaxLinkSprites)
+    base = 128 - kCoop_MaxLinkSprites;
+  p->count = kCoop_MaxLinkSprites;
+  for (int i = 0; i < kCoop_MaxLinkSprites; i++) {
+    const OamEnt *o = &oam_buf[base + i];
+    p->x[i] = o->x;
+    p->y[i] = o->y;
+    p->chr[i] = o->charnum;
+    p->attr[i] = o->flags;
+    p->ext[i] = bytewise_extended_oam[base + i];
+  }
+  CapturePoseInputs(p);
+}
+
+// Guest player: the pose the host resolver prepared (player2 buffers).
+static void CaptureGuestPose(CoopLinkPose *p) {
+  const Ppu *ppu = g_zenv.ppu;
+  int n = ppu->player2Count;
+  if (n > kCoop_MaxLinkSprites)
+    n = kCoop_MaxLinkSprites;
+  p->count = (uint8)n;
+  for (int i = 0; i < n; i++) {
+    uint16 oam0 = ppu->player2Oam[i * 2], oam1 = ppu->player2Oam[i * 2 + 1];
+    p->x[i] = oam0 & 0xff;
+    p->y[i] = oam0 >> 8;
+    p->chr[i] = oam1 & 0xff;
+    p->attr[i] = oam1 >> 8;
+    p->ext[i] = ppu->player2Sizes[i];
+  }
+  for (int i = n; i < kCoop_MaxLinkSprites; i++) {
+    p->x[i] = 0;
+    p->y[i] = 0xf0;
+    p->chr[i] = 0;
+    p->attr[i] = 0;
+    p->ext[i] = 0;
+  }
+  CaptureGuestPoseInputs(p);
+}
+
+void Coop_CapturePos(CoopPos *out) {
   Ppu *ppu = g_zenv.ppu;
-  CoopState_Capture(ppu, g_zenv.dma, HDMAEN_copy, irq_flag, selectfile_var8, out);
-  // The PPU's side space belongs to the previous frame; derive the one this
-  // frame renders with so the guest shows the same columns.
+  out->module = main_module_index;
+  out->submodule = submodule_index;
+  out->room = player_is_indoors ? dungeon_room_index : overworld_screen_index;
+  out->tm = TM_copy;
+  out->ts = TS_copy;
+  out->bgmode = BGMODE_copy;
+  out->mosaic = MOSAIC_copy;
+  out->inidisp = INIDISP_copy;
+  out->cgwsel = CGWSEL_copy;
+  out->cgadsub = CGADSUB_copy;
+  out->coldata[0] = COLDATA_copy0;
+  out->coldata[1] = COLDATA_copy1;
+  out->coldata[2] = COLDATA_copy2;
+  out->anim_phase = (uint8)(word_7EC00F >> 10);
+  for (int i = 0; i < 4; i++) {
+    const BgLayer *bg = &ppu->bgLayer[i];
+    out->sc[i] = (uint8)((bg->tilemapAdr >> 8) | (bg->tilemapWider ? 1 : 0) |
+                         (bg->tilemapHigher ? 2 : 0));
+  }
+  out->bg1h = (int16)BG1HOFS_copy;
+  out->bg1v = (int16)BG1VOFS_copy;
+  out->bg2h = (int16)BG2HOFS_copy;
+  out->bg2v = (int16)BG2VOFS_copy;
   int left, right, bottom;
   ZeldaGetPpuSideSpace(&left, &right, &bottom);
-  out->extraLeftCur = (uint8)UintMin(left, (int)ppu->extraLeftRight);
-  out->extraRightCur = (uint8)UintMin(right, (int)ppu->extraLeftRight);
-  out->extraBottomCur = (uint8)UintMin(bottom, 16);
-  memcpy(out->hdmaTable, hdma_table_dynamic, sizeof(out->hdmaTable));
-  out->music_cmd = coop_audio_music;
+  out->extra_left = (uint8)UintMin(left, (int)ppu->extraLeftRight);
+  out->extra_right = (uint8)UintMin(right, (int)ppu->extraLeftRight);
+  out->extra_bottom = (uint8)UintMin(bottom, 16);
+  CaptureHostPose(&out->host);
+  CaptureGuestPose(&out->guest);
+  out->music = coop_audio_music;
   out->sfx_ambient = coop_audio_ambient;
   out->sfx1 = coop_audio_sfx1;
   out->sfx2 = coop_audio_sfx2;
-  int16 xs[2] = { 0, 0 }, ys[2] = { 0, 0 };
-  out->markerMask = (uint8)(active && moved ? RelativeMarkers(xs, ys) : 0);
-  for (int i = 0; i < 2; i++) {
-    out->markerX[i] = xs[i];
-    out->markerY[i] = ys[i];
-  }
-  out->guest_x = (int16)guest_x;
-  out->guest_y = (int16)guest_y;
-  out->guest_anim = 0;
-  out->guest_dir = 0;
+  memset(out->dyn_flags, 0, sizeof(out->dyn_flags));
+  out->has_room_ctx = 0;
 }
 
-void Coop_ApplyWorldState(const CoopWorldState *ws) {
-  CoopState_Apply(ws, g_zenv.ppu, g_zenv.dma);
-  HDMAEN_copy = ws->hdma_en_copy;
-  irq_flag = ws->irq_latch;
-  selectfile_var8 = ws->bg3_irq_scroll;
-  memcpy(hdma_table_dynamic, ws->hdmaTable, sizeof(ws->hdmaTable));
-  // Audio commands are edges: keep the newest non-zero command until the NMI
-  // consumes it.
-  if (ws->music_cmd)
-    music_control = ws->music_cmd;
-  if (ws->sfx_ambient)
-    sound_effect_ambient = ws->sfx_ambient;
-  if (ws->sfx1)
-    sound_effect_1 = ws->sfx1;
-  if (ws->sfx2)
-    sound_effect_2 = ws->sfx2;
-  s_guest_marker_mask = ws->markerMask;
-  for (int i = 0; i < 2; i++) {
-    s_guest_marker_x[i] = ws->markerX[i];
-    s_guest_marker_y[i] = ws->markerY[i];
-  }
+// Host: the small room context the guest needs to rebuild this room locally.
+void Coop_FillRoomCtx(CoopRoomCtx *c) {
+  memset(c, 0, sizeof(*c));
+  c->room = player_is_indoors ? dungeon_room_index : overworld_screen_index;
+  c->module = main_module_index;
+  c->submodule = submodule_index;
+  c->floor = dung_cur_floor;
+  c->palace = (uint8)cur_palace_index_x2;
+  c->main_theme = main_tile_theme_index;
+  c->quadrant_size = (uint8)((quadrant_fullsize_x << 4) | (quadrant_fullsize_y & 0xf));
+  c->doorway = is_standing_in_doorway;
+  c->flags = (uint8)((dung_want_lights_out & 1) | ((hdr_dungeon_dark_with_lantern & 1) << 1));
+  c->palette_swap = palette_swap_flag;
+  c->hud_pal = hud_palette;
+  c->entrance = which_entrance;
 }
 
 void Coop_LocalHud(uint16 *dst) {
@@ -654,17 +745,12 @@ void Coop_LocalHud(uint16 *dst) {
 }
 
 int Coop_GetMarkers(CoopMarker out[2], int width, int height) {
+  if (Coop_IsRenderOnlyGuest())
+    return 0;  // the guest draws the two player sprites from streamed poses
+  if (!active || !moved)
+    return 0;
   int16 xs[2], ys[2];
-  int mask;
-  if (Coop_IsRenderOnlyGuest()) {
-    mask = s_guest_marker_mask;
-    memcpy(xs, s_guest_marker_x, sizeof(xs));
-    memcpy(ys, s_guest_marker_y, sizeof(ys));
-  } else {
-    if (!active || !moved)
-      return 0;
-    mask = RelativeMarkers(xs, ys);
-  }
+  int mask = RelativeMarkers(xs, ys);
   int count = 0;
   for (int i = 0; i < 2; i++) {
     if (!(mask & (1 << i)))

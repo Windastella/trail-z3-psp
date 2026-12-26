@@ -1,0 +1,210 @@
+#include "coop_render.h"
+#include "coop.h"
+#include "zelda_rtl.h"
+#include "variables.h"
+#include "dungeon.h"
+#include "load_gfx.h"
+#include "misc.h"
+#include "assets.h"
+#include "snes/ppu.h"
+#include "snes/snes_regs.h"
+
+// Guest-side local map renderer: the guest builds the background for the
+// streamed room from its own copy of the game data, then renders only the two
+// player sprites the host positions. Nothing else is drawn (no enemies, NPCs
+// or ancilla), and no VRAM/CGRAM/OAM/map state is streamed.
+
+static int s_loaded_room = -1;
+
+bool CoopRender_RoomLoaded(void) {
+  return s_loaded_room >= 0;
+}
+
+// Rebuild a dungeon room's background locally: tilemaps, CHR and palette all
+// come from the room's own data, seeded by the small room context packet.
+static void LoadDungeonRoom(const CoopRoomCtx *ctx) {
+  Ppu *ppu = g_zenv.ppu;
+  player_is_indoors = 1;
+  main_module_index = 7;
+  submodule_index = 0;
+  dungeon_room_index = ctx->room;
+  dung_cur_floor = ctx->floor;
+  cur_palace_index_x2 = ctx->palace;
+  main_tile_theme_index = ctx->main_theme;
+  quadrant_fullsize_x = ctx->quadrant_size >> 4;
+  quadrant_fullsize_y = ctx->quadrant_size & 0xf;
+  is_standing_in_doorway = ctx->doorway;
+  palette_swap_flag = ctx->palette_swap;
+  hud_palette = ctx->hud_pal;
+  which_entrance = ctx->entrance;
+  hdr_dungeon_dark_with_lantern = (ctx->flags >> 1) & 1;
+  dung_want_lights_out = ctx->flags & 1;
+
+  // Same room-entry data the host sets when entering a dungeon.
+  memcpy(movable_block_datas, kMovableBlockDataInit, kMovableBlockDataInit_SIZE);
+  memcpy(dung_torch_data, kTorchDataInit, kTorchDataInit_SIZE);
+  memset(memorized_tile_addr, 0, 0x100);
+  memset(pots_revealed_in_room, 0, 0x280);
+
+  // Room tilemap + torches/doors: fills the room buffers and uploads the four
+  // BG1/BG2 quadrants straight into our own VRAM.
+  Dungeon_LoadAndDrawRoom();
+  DecompressAnimatedDungeonTiles(kDungAnimatedTiles[main_tile_theme_index]);
+  misc_sprites_graphics_index = 10;
+  InitializeTilesets();
+  palette_sp6r_indoors = 10;
+  Dungeon_LoadPalettes();
+  memcpy(ppu->cgram, main_palette_buffer, sizeof(ppu->cgram));
+  ppu->paletteVersion++;
+  zelda_ppu_write(BG12NBA, 0x22);
+  zelda_ppu_write(BG34NBA, 7);
+  s_loaded_room = ctx->room;
+}
+
+// Link's tile upload (the guest has no NMI uploads of its own): same copies
+// NMI_DoUpdates performs for the player sprites.
+static void UploadLinkTiles(void) {
+  memcpy(&g_zenv.vram[0x4100], &kLinkGraphics[dma_source_addr_0 - 0x8000], 0x40);
+  memcpy(&g_zenv.vram[0x4120], &kLinkGraphics[dma_source_addr_1 - 0x8000], 0x40);
+  memcpy(&g_zenv.vram[0x4140], &kLinkGraphics[dma_source_addr_2 - 0x8000], 0x20);
+  memcpy(&g_zenv.vram[0x4000], &kLinkGraphics[dma_source_addr_3 - 0x8000], 0x40);
+  memcpy(&g_zenv.vram[0x4020], &kLinkGraphics[dma_source_addr_4 - 0x8000], 0x40);
+  memcpy(&g_zenv.vram[0x4040], &kLinkGraphics[dma_source_addr_5 - 0x8000], 0x20);
+  memcpy(&g_zenv.vram[0x4050], &g_ram[dma_source_addr_6], 0x40);
+  memcpy(&g_zenv.vram[0x4070], &g_ram[dma_source_addr_7], 0x40);
+  memcpy(&g_zenv.vram[0x4090], &g_ram[dma_source_addr_8], 0x40);
+  memcpy(&g_zenv.vram[0x40b0], &g_ram[dma_source_addr_9], 0x20);
+  memcpy(&g_zenv.vram[0x40c0], &g_ram[dma_source_addr_10], 0x40);
+  memcpy(&g_zenv.vram[0x4150], &g_ram[dma_source_addr_11], 0x40);
+  memcpy(&g_zenv.vram[0x4170], &g_ram[dma_source_addr_12], 0x40);
+  memcpy(&g_zenv.vram[0x4190], &g_ram[dma_source_addr_13], 0x40);
+  memcpy(&g_zenv.vram[0x41b0], &g_ram[dma_source_addr_14], 0x20);
+  memcpy(&g_zenv.vram[0x41c0], &g_ram[dma_source_addr_15], 0x40);
+  memcpy(&g_zenv.vram[0x4200], &g_ram[dma_source_addr_16], 0x40);
+  memcpy(&g_zenv.vram[0x4220], &g_ram[dma_source_addr_17], 0x40);
+  memcpy(&g_zenv.vram[0x4240], &g_ram[0xbd40], 0x40);
+  memcpy(&g_zenv.vram[0x4300], &g_ram[dma_source_addr_18], 0x40);
+  memcpy(&g_zenv.vram[0x4320], &g_ram[dma_source_addr_19], 0x40);
+  memcpy(&g_zenv.vram[0x4340], &g_ram[0xbd80], 0x40);
+}
+
+// Select the Link graphics set from the streamed dma inputs.
+static void SelectLinkGraphics(const CoopLinkPose *lp) {
+  link_dma_graphics_index = lp->graphics_index;
+  link_dma_var1 = lp->var1;
+  link_dma_var2 = lp->var2;
+  link_dma_var3 = lp->var3;
+  link_dma_var4 = lp->var4;
+  link_dma_var5 = lp->var5;
+  pushedblocks_some_index = lp->pushed_blocks_index;
+  dma_var6 = lp->var6;
+  dma_var7 = lp->var7;
+  flag_travel_bird = lp->travel_bird;
+  NMI_PreparePlayerGraphics();
+}
+
+// Host player: sprites live in the main OAM and their tiles in VRAM.
+static void ApplyHostPlayer(Ppu *ppu, const CoopLinkPose *lp) {
+  for (int i = 0; i < 128; i++) {
+    ppu->oam[i * 2] = 0xf000;  // y = 0xf0 hides the sprite
+    ppu->oam[i * 2 + 1] = 0;
+  }
+  memset(&ppu->oam[0x100], 0, 16 * sizeof(uint16));
+  int n = lp->count > kCoop_MaxLinkSprites ? kCoop_MaxLinkSprites : lp->count;
+  for (int i = 0; i < n; i++) {
+    ppu->oam[i * 2] = lp->x[i] | (lp->y[i] << 8);
+    ppu->oam[i * 2 + 1] = lp->chr[i] | (lp->attr[i] << 8);
+    int hi = (lp->ext[i] & 1) | ((lp->ext[i] >> 1) & 1) << 1;
+    ppu->oam[0x100 + (i >> 3)] |= hi << (2 * (i & 7));
+  }
+  if (n) {
+    SelectLinkGraphics(lp);
+    UploadLinkTiles();
+  }
+}
+
+
+// Guest player: the host-computed pose, with its own tiles in the private
+// player-2 buffers (both Links share the same OAM charnums).
+static void ApplyGuestPlayer(Ppu *ppu, const CoopLinkPose *lp) {
+  int n = lp->count > kCoop_MaxLinkSprites ? kCoop_MaxLinkSprites : lp->count;
+  ppu->player2Count = n;
+  for (int i = 0; i < n; i++) {
+    ppu->player2Oam[i * 2] = lp->x[i] | (lp->y[i] << 8);
+    ppu->player2Oam[i * 2 + 1] = lp->chr[i] | (lp->attr[i] << 8);
+    ppu->player2Sizes[i] = lp->ext[i];
+  }
+  if (!n)
+    return;
+  SelectLinkGraphics(lp);
+  uint16 *tiles = ppu->player2Tiles;
+  memset(tiles, 0, 0x1b0 * sizeof(uint16));
+  memcpy(tiles, kLinkGraphics + (dma_source_addr_3 - 0x8000), 64);
+  memcpy(tiles + 0x20, kLinkGraphics + (dma_source_addr_4 - 0x8000), 64);
+  memcpy(tiles + 0x40, kLinkGraphics + (dma_source_addr_5 - 0x8000), 32);
+  memcpy(tiles + 0x100, kLinkGraphics + (dma_source_addr_0 - 0x8000), 64);
+  memcpy(tiles + 0x120, kLinkGraphics + (dma_source_addr_1 - 0x8000), 64);
+  memcpy(tiles + 0x140, kLinkGraphics + (dma_source_addr_2 - 0x8000), 32);
+  memcpy(tiles + 0x50, g_ram + dma_source_addr_6, 64);
+  memcpy(tiles + 0x70, g_ram + dma_source_addr_7, 64);
+  memcpy(tiles + 0x90, g_ram + dma_source_addr_8, 64);
+  memcpy(tiles + 0x150, g_ram + dma_source_addr_11, 64);
+  memcpy(tiles + 0x170, g_ram + dma_source_addr_12, 64);
+  memcpy(tiles + 0x190, g_ram + dma_source_addr_13, 64);
+}
+
+void CoopRender_ApplyPos(const CoopPos *p) {
+  Ppu *ppu = g_zenv.ppu;
+  if (p->has_room_ctx && p->module == 7 && p->room_ctx.room != s_loaded_room)
+    LoadDungeonRoom(&p->room_ctx);
+
+  // Background PPU config exactly as the host renders the room.
+  zelda_ppu_write(TM, p->tm);
+  zelda_ppu_write(TS, p->ts);
+  zelda_ppu_write(BGMODE, p->bgmode);
+  zelda_ppu_write(MOSAIC, p->mosaic);
+  zelda_ppu_write(INIDISP, p->inidisp);
+  zelda_ppu_write(CGWSEL, p->cgwsel);
+  zelda_ppu_write(CGADSUB, p->cgadsub);
+  zelda_ppu_write(COLDATA, p->coldata[0]);
+  zelda_ppu_write(COLDATA, p->coldata[1]);
+  zelda_ppu_write(COLDATA, p->coldata[2]);
+  for (int i = 0; i < 4; i++)
+    zelda_ppu_write(BG1SC + i, p->sc[i]);
+  // Animated background tiles: the same frame of the animation as the host
+  // (the host uploads them from its NMI).
+  animated_tile_data_src = (uint16)(0xa680 + ((p->anim_phase % 3) << 10));
+  if (animated_tile_vram_addr)
+    memcpy(&g_zenv.vram[animated_tile_vram_addr], &g_ram[animated_tile_data_src], 0x400);
+  zelda_ppu_write(BG1HOFS, (uint8)p->bg1h);
+  zelda_ppu_write(BG1HOFS, (uint8)(p->bg1h >> 8));
+  zelda_ppu_write(BG1VOFS, (uint8)p->bg1v);
+  zelda_ppu_write(BG1VOFS, (uint8)(p->bg1v >> 8));
+  zelda_ppu_write(BG2HOFS, (uint8)p->bg2h);
+  zelda_ppu_write(BG2HOFS, (uint8)(p->bg2h >> 8));
+  zelda_ppu_write(BG2VOFS, (uint8)p->bg2v);
+  zelda_ppu_write(BG2VOFS, (uint8)(p->bg2v >> 8));
+  ppu->extraLeftCur = p->extra_left;
+  ppu->extraRightCur = p->extra_right;
+  ppu->extraBottomCur = p->extra_bottom;
+
+  // No HDMA/IRQ effects on the guest (the background is rebuilt locally).
+  HDMAEN_copy = 0;
+  irq_flag = 0;
+
+  ApplyHostPlayer(ppu, &p->host);
+  ApplyGuestPlayer(ppu, &p->guest);
+
+  // Audio commands are edges: keep the newest non-zero one until the NMI
+  // consumes it.
+  if (p->music)
+    music_control = p->music;
+  if (p->sfx_ambient)
+    sound_effect_ambient = p->sfx_ambient;
+  if (p->sfx1)
+    sound_effect_1 = p->sfx1;
+  if (p->sfx2)
+    sound_effect_2 = p->sfx2;
+}
+
+
