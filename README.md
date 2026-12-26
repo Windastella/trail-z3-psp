@@ -43,6 +43,16 @@ If Player 2 leaves or loses connection, the host continues solo and reopens the 
 - Full-campaign co-op and compatibility across PSP models are still unverified. Some scripted interactions, enemy targeting, and puzzles still focus on the host.
 - A few guest-initiated item warps (Magic Mirror, flute) and scripted cutscenes still use the legacy follow-the-guest path until they are moved to host control.
 
+## Full-screen 480×272 (parked branch)
+
+The `feature/psp-fullscreen-480x272` branch contains an experimental implementation that fills the full 480×272 PSP panel instead of the shipped centered 424×240 viewport. The branch is parked as a stub for now: the implementation is kept in case it is revisited, but it is not merged or shipped, and the default build stays on the 424×240 viewport. The approach runs into SNES sprite-hardware and content limits:
+
+- **Per-scene content bounds.** The widescreen side/bottom extension is limited by the loaded room and camera (`ComputePpuSideSpace`). Many rooms and camera positions expose far less than the full 112px per side or 48 bottom rows, so the image shows asymmetric black bars instead of filling the panel.
+- **OAM X is 9 bits.** Sprite positions wrap in a 512px horizontal window. A 480px viewport leaves only about 32px for sprite overhang, so large sprites near the edges cannot be represented without wrapping; widening the game's culling/encoding only partially compensates.
+- **OAM Y is 8 bits and `0xF0–0xFF` is the reserved hidden range.** Sprite tops can only occupy rows 0–239, so rows 240–271 of a 272-line viewport cannot contain enemy or NPC sprites (background only), and hidden or tall sprites wrap vertically unless specifically filtered.
+
+Reliable full-height, full-width rendering would need a different strategy — for example a smaller target such as 480×240 that stays inside the OAM limits, or accepting non-integer scaling. Until then the shipped build keeps the centered 424×240 viewport at 1:1 scale.
+
 ## Project scope
 
 - **PSP-native rendering, not emulation accuracy.** The port targets PSP frame rate rather than pixel- or cycle-accurate SNES output. Tile layers, sprites, and compatible effects (including additive rain, forest, and mist overlays) are drawn natively by the PSP graphics engine; intentional differences from the reference renderer are recorded in [PSP_TILE_RENDERER_SPEC.md](PSP_TILE_RENDERER_SPEC.md).
