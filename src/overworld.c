@@ -746,6 +746,9 @@ void OverworldOverlay_HandleRain() {  // 82a4cd
       sound_effect_1 = 54;
       CGADSUB_copy = 0x32;
     }
+  } else if (BYTE(overlay_index) == 0x9f && CGADSUB_copy == 0x20) {
+    // Restore the terrain blend when resuming an older scene snapshot.
+    CGADSUB_copy = 0x72;
   }
   if (frame_counter & 3)
     return;
@@ -1078,9 +1081,10 @@ void Overworld_StartMosaicTransition() {  // 82ae5e
       DecodeAnimatedSpriteTile_variable(0x1e);
     if (BYTE(overworld_area_index) != 0 && main_module_index != 11) {
       TM_copy = 0x16;
-      TS_copy = (g_config.weather_effects == kWeatherEffects_Off && BYTE(overlay_index) == 0x9f) ? 0 : 1;
+      bool rain = BYTE(overlay_index) == 0x9f;
+      TS_copy = rain && g_config.weather_effects == kWeatherEffects_Off ? 0 : 1;
       CGWSEL_copy = 0x82;
-      CGADSUB_copy = 0x20;
+      CGADSUB_copy = rain && g_config.weather_effects == kWeatherEffects_Reduced ? 0x72 : 0x20;
       submodule_index++;
       return;
     }
@@ -1178,10 +1182,10 @@ load_overlay:
     CGADSUB_copy = 0x20;
   else
     TS_copy = 0, CGADSUB_copy = 0x20;
+  // Reduced rain keeps the normal terrain blend. Only the weather update
+  // suppresses lightning in that mode.
   if (xv == 0x9f && g_config.weather_effects == kWeatherEffects_Off) {
     TS_copy = 0;
-    CGADSUB_copy = 0x20;
-  } else if (xv == 0x9f && g_config.weather_effects == kWeatherEffects_Reduced) {
     CGADSUB_copy = 0x20;
   }
 

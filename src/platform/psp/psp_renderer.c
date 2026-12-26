@@ -534,8 +534,10 @@ static uint8 PspClassifyLine(PspLineState *ls) {
   if (sub_rendered) {
     // Fast path: BG1 is the only subscreen layer and only the backdrop has
     // color math. Draw a native backdrop+subscreen composite and render the
-    // main layers and sprites over it.
-    if (ls->mathEnabled == 0x20 && ls->screenEnabled[1] == 0x01) {
+    // main layers and sprites over it. With a nonzero fixed color, transparent
+    // subscreen pixels also need the reference compositor's per-pixel rules.
+    if (ls->mathEnabled == 0x20 && ls->screenEnabled[1] == 0x01 &&
+        (ls->fixedR | ls->fixedG | ls->fixedB) == 0) {
       ls->subBackdrop = 1;
       return kLine_NativeFixed;
     }
@@ -544,6 +546,20 @@ static uint8 PspClassifyLine(PspLineState *ls) {
     return kLine_Software;
   }
   return kLine_NativeFixed;
+}
+
+// OAM order selects a single object pixel before its priority is compared
+// with the backgrounds. GU's priority passes disagree if a later, higher
+// priority sliver covers an earlier sliver. Use the PPU for those rows.
+static bool PspSpritePriorityConflict(const PpuSpriteSliver *slivers, int count) {
+  for (int i = 0; i < count; i++) {
+    for (int j = i + 1; j < count; j++) {
+      int dx = slivers[j].x - slivers[i].x;
+      if (dx > -8 && dx < 8 && slivers[j].prio > slivers[i].prio)
+        return true;
+    }
+  }
+  return false;
 }
 
 static void PspProcessLine(Ppu *ppu, int line) {
@@ -572,6 +588,11 @@ static void PspProcessLine(Ppu *ppu, int line) {
   if (kind == kLine_Blank) {
     ls->kind = kLine_Blank;
     return;
+  }
+  if (kind == kLine_NativeFixed && (ls->screenEnabled[0] & 0x10) &&
+      PspSpritePriorityConflict(slivers, count)) {
+    kind = kLine_Software;
+    ppu_prepareLine(ppu, line, NULL, NULL, true);
   }
   if (kind == kLine_Software) {
     ls->kind = kLine_Software;
