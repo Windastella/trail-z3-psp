@@ -930,7 +930,7 @@ void PpuSetMode7PerspectiveCorrection(Ppu *ppu, int low, int high) {
 void PpuSetExtraSideSpace(Ppu *ppu, int left, int right, int bottom) {
   ppu->extraLeftCur = UintMin(left, ppu->extraLeftRight);
   ppu->extraRightCur = UintMin(right, ppu->extraLeftRight);
-  ppu->extraBottomCur = UintMin(bottom, 16);
+  ppu->extraBottomCur = UintMin(bottom, PpuExtraBottomMax(ppu->renderFlags));
 }
 
 #ifndef PSP

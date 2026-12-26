@@ -217,11 +217,12 @@ void ZeldaDrawPpuFrameWithCallback(uint8 *pixel_buffer, size_t pitch, uint32 ren
       PpuSetMode7PerspectiveCorrection(g_zenv.ppu, 0, 0);
   }
 
-  if ((g_zenv.ppu->extraLeftRight != 0 || render_flags & kPpuRenderFlags_Height240) &&
+  if ((g_zenv.ppu->extraLeftRight != 0 ||
+       render_flags & (kPpuRenderFlags_Height240 | kPpuRenderFlags_Height272)) &&
       !Coop_IsRenderOnlyGuest())
     ConfigurePpuSideSpace();
 
-  int height = render_flags & kPpuRenderFlags_Height240 ? 240 : 224;
+  int height = PpuRenderHeight(render_flags);
 
   for (int i = 0; i <= height; i++) {
     if (i == 128 && irq_flag) {

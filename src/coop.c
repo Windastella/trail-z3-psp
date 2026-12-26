@@ -426,7 +426,7 @@ void Coop_MoveGuest(void) {
 static bool ClipPlayerOam(OamEnt *oam, uint8 *extended, int x, int y) {
   const Ppu *ppu = g_zenv.ppu;
   int side = ppu->extraLeftRight;
-  int height = (ppu->renderFlags & kPpuRenderFlags_Height240) ? 240 : 224;
+  int height = PpuRenderHeight(ppu->renderFlags);
   int size = (*extended & 2) ? 16 : 8;
   int tile_x = x + (int8)(oam->x - x);
   int tile_y = y + (int8)(oam->y - y);
@@ -461,7 +461,7 @@ static void Coop_ProjectGuestView(int link_oam_base) {
     return;
 
   int side = g_zenv.ppu->extraLeftRight;
-  int height = (g_zenv.ppu->renderFlags & kPpuRenderFlags_Height240) ? 240 : 224;
+  int height = PpuRenderHeight(g_zenv.ppu->renderFlags);
   for (int i = 0; i < 128; i++) {
     OamEnt *oam = &oam_buf[i];
     if (oam->y == 0xf0)
@@ -794,7 +794,7 @@ void Coop_CapturePos(CoopPos *out) {
   ZeldaGetPpuSideSpace(&left, &right, &bottom);
   out->extra_left = (uint8)UintMin(left, (int)ppu->extraLeftRight);
   out->extra_right = (uint8)UintMin(right, (int)ppu->extraLeftRight);
-  out->extra_bottom = (uint8)UintMin(bottom, 16);
+  out->extra_bottom = (uint8)UintMin(bottom, PpuExtraBottomMax(ppu->renderFlags));
   CaptureHostPose(&out->host);
   CaptureGuestPose(&out->guest);
   CaptureOtherSprites(out);

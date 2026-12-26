@@ -66,7 +66,23 @@ enum {
   kPpuRenderFlags_Height240 = 4,
   // Disable sprite render limits
   kPpuRenderFlags_NoSpriteLimits = 8,
+  // Use 272 height instead of 224 (PSP fullscreen)
+  kPpuRenderFlags_Height272 = 16,
 };
+
+// Vertical resolution selected by the render flags (224 default, 240/272 for
+// the extended-height modes). Keep in sync with ZeldaDrawPpuFrameWithCallback.
+static FORCEINLINE int PpuRenderHeight(uint32_t render_flags) {
+  if (render_flags & kPpuRenderFlags_Height272)
+    return 272;
+  return (render_flags & kPpuRenderFlags_Height240) ? 240 : 224;
+}
+
+// Maximum overscan rows below line 224 that may be exposed. The 240-line mode
+// exposes 16 rows; the 272-line mode exposes 48.
+static FORCEINLINE int PpuExtraBottomMax(uint32_t render_flags) {
+  return (render_flags & kPpuRenderFlags_Height272) ? 48 : 16;
+}
 
 
 struct Ppu {

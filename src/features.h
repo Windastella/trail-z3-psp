@@ -19,6 +19,11 @@ enum {
   kBugFix_Latest = 1,
 };
 
+// Per-side widescreen extension used by the kFeatures0_ExtendScreen64 game
+// logic. Matches the PPU's maximum side space so sprite and ancilla activation
+// ranges stay consistent with the rendered viewport (480 pixels wide on PSP).
+enum { kExtendScreenSide = kPpuExtraLeftRight };
+
 // Enum values for kRam_Features0
 enum {
   kFeatures0_ExtendScreen64 = 1,

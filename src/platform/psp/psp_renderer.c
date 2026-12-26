@@ -36,8 +36,10 @@ enum {
   kPlayer2MaxTiles = 27,
   kSpriteAtlasSlots = 4096,
   kSoftStride = 512,
-  kSoftHeight = 256,
-  kMaxLines = 240,
+  // Software strip texture height. Must cover the tallest frame (272 lines) and
+  // stay a power of two for the GE texture unit.
+  kSoftHeight = 512,
+  kMaxLines = 272,
   kMaxSpritesPerLine = 34,
   kClutPoolSize = 1024,
   kClutEntries = 128,

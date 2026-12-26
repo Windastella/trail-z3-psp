@@ -136,7 +136,7 @@ static void BuildOverworldRing(const CoopPos *p) {
   uint16 *ring = ppu->vram + bg->tilemapAdr;
   const uint16 *map8 = GetMap16toMap8Table();
   int side = ppu->extraLeftRight;
-  int height = (ppu->renderFlags & kPpuRenderFlags_Height240) ? 240 : 224;
+  int height = PpuRenderHeight(ppu->renderFlags);
   int left = (p->bg2h - side) & ~7;
   int top = p->bg2v & ~7;
   for (int y = top; y < p->bg2v + height + 1; y += 8) {

@@ -4,7 +4,7 @@ Replace the PSP gameplay path that rasterizes a complete software frame with a r
 
 This port prioritizes PSP gameplay frame rate over pixel-accurate SNES emulation. The GE may draw tile layers, sprites, and compatible effects natively even where the result differs slightly from the software reference; intentional differences are recorded in this document.
 
-The visible output remains a **424×240 viewport centered at 1:1 integer scale on the 480×272 display**. Preserve existing widescreen culling and visual fixes, sprite limits, the launcher, input sampling, save and replay formats, and multiplayer simulation and packet behavior. Desktop builds continue to use their existing renderer.
+The visible output fills the **480×272 display at 1:1 pixel scale** using the 272-line height mode and 112 columns of side extension per side. Preserve existing widescreen culling and visual fixes, sprite limits, the launcher, input sampling, save and replay formats, and multiplayer simulation and packet behavior. Desktop builds continue to use their existing renderer.
 
 ## Frame data and ownership
 

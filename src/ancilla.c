@@ -342,7 +342,7 @@ int Ancilla_AllocHigh() {
 
 static void Ancilla_SetOam(OamEnt *oam, uint16 x, uint16 y, uint8 charnum, uint8 flags, uint8 big) {
   uint8 yval = 0xf0;
-  int xt = enhanced_features0 & kFeatures0_ExtendScreen64 ? 0x40 : 0;
+  int xt = enhanced_features0 & kFeatures0_ExtendScreen64 ? kExtendScreenSide : 0;
   if ((uint16)(x + xt) < 256 + xt * 2 && y < 256) {
     big |= (x >> 8) & 1;
     oam->x = x;
@@ -358,7 +358,7 @@ static void Ancilla_SetOam(OamEnt *oam, uint16 x, uint16 y, uint8 charnum, uint8
 static void Ancilla_SetOam_Safe(OamEnt *oam, uint16 x, uint16 y, uint8 charnum, uint8 flags, uint8 big) {
   uint8 yval = 0xf0;
   oam->x = x;
-  int xt = enhanced_features0 & kFeatures0_ExtendScreen64 ? 0x48 : 0;
+  int xt = enhanced_features0 & kFeatures0_ExtendScreen64 ? kExtendScreenSide : 0;
   if ((uint16)(x + 0x80) < (0x180 + xt)) {
     big |= (x >> 8) & 1;
     if ((uint16)(y + 0x10) < 0x100)
@@ -454,7 +454,7 @@ void AddBirdCommon(int k) {
   ancilla_K[k] = 0;
   ancilla_G[k] = 0;
 
-  int xt = (enhanced_features0 & kFeatures0_ExtendScreen64) ? 0x40 : 0;
+  int xt = (enhanced_features0 & kFeatures0_ExtendScreen64) ? kExtendScreenSide : 0;
   Ancilla_SetXY(k, BG2HOFS_copy2 - 16 - xt, link_y_coord - 8);
 }
 
@@ -4632,7 +4632,7 @@ void Ancilla27_Duck(int k) {  // 88dde8
     goto endif_1;
 
   if (ancilla_timer[k]) {
-    int xt = (enhanced_features0 & kFeatures0_ExtendScreen64) ? 0x40 : 0;
+    int xt = (enhanced_features0 & kFeatures0_ExtendScreen64) ? kExtendScreenSide : 0;
     Ancilla_SetXY(k, BG2HOFS_copy2 - 16 - xt, link_y_coord - 8);
     return;
   }
@@ -7096,7 +7096,7 @@ int DashTremor_TwiddleOffset(int k) {  // 8ffafe
 }
 
 void Ancilla_TerminateIfOffscreen(int j) {  // 8ffd52
-  int xt = (enhanced_features0 & kFeatures0_ExtendScreen64) ? 0x40 : 0;
+  int xt = (enhanced_features0 & kFeatures0_ExtendScreen64) ? kExtendScreenSide : 0;
   uint16 x = Ancilla_GetX(j) - BG2HOFS_copy2 + xt;
   uint16 y = Ancilla_GetY(j) - BG2VOFS_copy2;
   if (x >= 244 + xt * 2 || y >= 240)

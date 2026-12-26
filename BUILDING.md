@@ -93,6 +93,7 @@ Node.js is optional. `npm run build:linux`, `npm run build:psp`, and `npm run pa
 
 ## Linux development checks
 
+- Run `bash tests/viewport.sh` to check the full-panel 480x272 viewport geometry and render-height helpers.
 - Run `bash tests/single_player.sh` with `zelda3_assets.dat` available to check single-player startup and save handling with alignment sanitization. Read unaligned values from byte buffers using `WORD()`, `DWORD()`, or `memcpy`. Misaligned loads can fault on PSP.
 - Run `bash tests/coop.sh` with `zelda3_assets.dat` available to test live joins, host-controlled transitions, packet retries, save isolation, and the guest's local room rebuild. It runs two headless Linux processes over loopback UDP.
 - For a manual two-process test, use separate game and save folders. Set the same `ZELDA3_COOP_PORT` on both copies, using the first port of a free consecutive pair of loopback UDP ports. Choose **Host Game** on one copy and **Join Game** on the other. The desktop launcher simulates lobby discovery.

@@ -334,6 +334,16 @@ static const struct RendererFuncs kSdlRendererFuncs  = {
   &SdlRenderer_EndDraw,
 };
 
+// Height render flag for the active configuration. The PSP fill mode uses the
+// 272-line mode; desktop keeps the extend_y 240-line option.
+static uint32 PpuHeightRenderFlag(void) {
+#ifdef PSP
+  return kPpuRenderFlags_Height272;
+#else
+  return g_config.extend_y ? kPpuRenderFlags_Height240 : 0;
+#endif
+}
+
 #ifndef PSP
 void OpenGLRenderer_Create(struct RendererFuncs *funcs, bool use_opengl_es);
 
@@ -370,21 +380,26 @@ int main(int argc, char** argv) {
   // Restore the SNES 32-sprite/34-sliver scanline limits. Removing them is a
   // PC-only enhancement that multiplies software-render cost on busy lines.
   g_config.no_sprite_limits = false;
-  // Center a 424×240 viewport on the PSP panel at 1:1 integer scale.
-  g_config.extended_aspect_ratio = 84;
+  // Fill the 480x272 PSP panel: 112 extra columns per side (256 + 2*112) and
+  // the 272-line height mode.
+  g_config.extended_aspect_ratio = 112;
   g_config.extend_y = true;
   g_config.ignore_aspect_ratio = false;
   g_config.features0 |= kFeatures0_ExtendScreen64 | kFeatures0_WidescreenVisualFixes;
 #endif
   g_snes_width = g_config.extended_aspect_ratio * 2 + 256;
+#ifdef PSP
+  g_snes_height = 272;
+#else
   g_snes_height = g_config.extend_y ? 240 : 224;
+#endif
 
   // Delay actually setting those features in ram until any snapshots finish playing.
   g_wanted_zelda_features = g_config.features0;
 
   g_ppu_render_flags = g_config.new_renderer * kPpuRenderFlags_NewRenderer |
                        g_config.enhanced_mode7 * kPpuRenderFlags_4x4Mode7 |
-                       g_config.extend_y * kPpuRenderFlags_Height240 |
+                       PpuHeightRenderFlag() |
                        g_config.no_sprite_limits * kPpuRenderFlags_NoSpriteLimits;
   g_display_perf = g_config.display_perf;
 
@@ -515,7 +530,7 @@ int main(int argc, char** argv) {
     g_wanted_zelda_features = g_config.features0;
     g_ppu_render_flags = g_config.new_renderer * kPpuRenderFlags_NewRenderer |
                          g_config.enhanced_mode7 * kPpuRenderFlags_4x4Mode7 |
-                         g_config.extend_y * kPpuRenderFlags_Height240 |
+                         PpuHeightRenderFlag() |
                          g_config.no_sprite_limits * kPpuRenderFlags_NoSpriteLimits;
     if (launched.role != kSessionRole_None) {
       g_config.autosave = false;
@@ -524,10 +539,10 @@ int main(int argc, char** argv) {
 #ifdef PSP
       // Keep the SNES scanline sprite limits (see the PSP config override above).
       g_ppu_render_flags = kPpuRenderFlags_NewRenderer |
-                           (g_config.extend_y ? kPpuRenderFlags_Height240 : 0);
+                           PpuHeightRenderFlag();
 #else
       g_ppu_render_flags = kPpuRenderFlags_NewRenderer | kPpuRenderFlags_NoSpriteLimits |
-                           (g_config.extend_y ? kPpuRenderFlags_Height240 : 0);
+                           PpuHeightRenderFlag();
 #endif
       fprintf(stderr, "Starting game as %s with %s\n",
               launched.role == kSessionRole_Host ? "host" : "guest",

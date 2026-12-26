@@ -8,8 +8,9 @@
 // Build time config options
 enum {
   kEnableLargeScreen = 1,
-  // How much extra spacing to add on the sides
-  kPpuExtraLeftRight = kEnableLargeScreen ? 96 : 0,
+  // How much extra spacing to add on the sides. 112 fills the PSP's 480-pixel
+  // width (256 + 2 * 112).
+  kPpuExtraLeftRight = kEnableLargeScreen ? 112 : 0,
 };
 
 typedef uint8_t uint8;
