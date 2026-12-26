@@ -727,11 +727,39 @@ static void CaptureBackgroundPatches(CoopPos *out) {
   out->tile_patch_count = (uint8)count;
 }
 
+// Host: every visible sprite that is not one of the two players (enemies,
+// ancilla, effects) in OAM order, so the guest draws what the host draws.
+static void CaptureOtherSprites(CoopPos *out) {
+  const Ppu *ppu = g_zenv.ppu;
+  int base = sort_sprites_offset_into_oam_buffer >> 2;
+  if (base > 128 - kCoop_MaxLinkSprites)
+    base = 128 - kCoop_MaxLinkSprites;
+  out->host_oam_base = (uint8)base;
+  int n = 0;
+  for (int i = 0; i < 128 && n < kCoop_MaxOamSprites; i++) {
+    if (i >= base && i < base + kCoop_MaxLinkSprites)
+      continue;  // the host player's sprites come from CoopLinkPose
+    uint16 o0 = ppu->oam[i * 2], o1 = ppu->oam[i * 2 + 1];
+    if ((o0 >> 8) == 0xf0)
+      continue;  // hidden
+    int ext = (ppu->oam[0x100 + (i >> 3)] >> (2 * (i & 7))) & 3;
+    out->oam_slot[n] = (uint8)i;
+    out->oam_x[n] = (uint8)o0;
+    out->oam_y[n] = (uint8)(o0 >> 8);
+    out->oam_chr[n] = (uint8)o1;
+    out->oam_attr[n] = (uint8)(o1 >> 8);
+    out->oam_ext[n] = (uint8)ext;
+    n++;
+  }
+  out->oam_count = (uint8)n;
+}
+
 void Coop_CapturePos(CoopPos *out) {
   Ppu *ppu = g_zenv.ppu;
   out->module = main_module_index;
   out->submodule = submodule_index;
   out->room = player_is_indoors ? dungeon_room_index : overworld_screen_index;
+  out->overlay_id = (uint8)overlay_index;
   out->tm = TM_copy;
   out->ts = TS_copy;
   out->bgmode = BGMODE_copy;
@@ -759,6 +787,7 @@ void Coop_CapturePos(CoopPos *out) {
   out->extra_bottom = (uint8)UintMin(bottom, 16);
   CaptureHostPose(&out->host);
   CaptureGuestPose(&out->guest);
+  CaptureOtherSprites(out);
   out->music = coop_audio_music;
   out->sfx_ambient = coop_audio_ambient;
   out->sfx1 = coop_audio_sfx1;

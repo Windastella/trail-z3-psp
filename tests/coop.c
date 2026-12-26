@@ -56,6 +56,23 @@ static uint32 Digest(const void *p, size_t n) {
   return h;
 }
 
+// Digest of the visible OAM entries (slot, position, tile, attr, size bits).
+// Hidden entries are skipped: only what is drawn has to match.
+static uint32 DigestOam(const Ppu *pp) {
+  uint32 h = 2166136261u;
+  for (int i = 0; i < 128; i++) {
+    uint16 o0 = pp->oam[i * 2], o1 = pp->oam[i * 2 + 1];
+    if ((o0 >> 8) == 0xf0)
+      continue;
+    int ext = (pp->oam[0x100 + (i >> 3)] >> (2 * (i & 7))) & 3;
+    h = (h ^ (uint32)i) * 16777619u;
+    h = (h ^ o0) * 16777619u;
+    h = (h ^ o1) * 16777619u;
+    h = (h ^ (uint32)ext) * 16777619u;
+  }
+  return h;
+}
+
 // Digest of the overworld BG2 ring tiles the current camera shows (the guest
 // rebuilds only the visible window; the rest of the ring is irrelevant).
 static uint32 DigestVisibleRing(const Ppu *pp) {
@@ -85,11 +102,12 @@ static void WriteBackgroundDigest(Ppu *pp) {
   FILE *f = fopen(path, "a");
   if (f == NULL)
     return;
-  fprintf(f, "dungeon map=%08x chr=%08x chr2=%08x cg=%08x bg0=%x/%x/%d/%d/%d/%d bg1=%x/%d/%d/%d/%d\n",
+  fprintf(f, "dungeon map=%08x chr=%08x chr2=%08x cg=%08x oam=%08x bg0=%x/%x/%d/%d/%d/%d bg1=%x/%d/%d/%d/%d\n",
           Digest(pp->vram, 0x2000 * 2),
           Digest(&pp->vram[0x2000], 0xb00 * 2),
           Digest(&pp->vram[0x3d00], 0x300 * 2),
           Digest(pp->cgram, sizeof(pp->cgram)),
+          DigestOam(pp),
           pp->bgLayer[0].tilemapAdr, pp->bgLayer[0].tileAdr,
           pp->bgLayer[0].tilemapWider, pp->bgLayer[0].tilemapHigher,
           pp->bgLayer[0].hScroll, pp->bgLayer[0].vScroll,
@@ -106,9 +124,12 @@ static void WriteOverworldDigest(Ppu *pp) {
   FILE *f = fopen(path, "a");
   if (f == NULL)
     return;
-  fprintf(f, "overworld ring=%08x map16=%08x cg=%08x bg1=%x/%d/%d/%d/%d\n",
+  fprintf(f, "overworld ov=%x ring=%08x map16=%08x ovl=%08x cg=%08x oam=%08x bg1=%x/%d/%d/%d/%d\n",
+          (unsigned)overlay_index,
           DigestVisibleRing(pp), Digest(dung_bg2, 0x1000 * 2),
+          Digest(&pp->vram[0x1000], 0x1000 * 2),
           Digest(pp->cgram, sizeof(pp->cgram)),
+          DigestOam(pp),
           pp->bgLayer[1].tilemapAdr, pp->bgLayer[1].tilemapWider,
           pp->bgLayer[1].tilemapHigher, pp->bgLayer[1].hScroll,
           pp->bgLayer[1].vScroll);
@@ -226,6 +247,14 @@ bool __wrap_Coop_Frame(uint16 *input) {
       assert(CoopRender_RoomLoaded());
       assert(g_zenv.ppu->player2Count > 0);
     }
+  }
+  if (!guest && tick >= 6) {
+    // A moving enemy sprite on the host (OAM slot 60): the guest must draw it.
+    OamEnt *e = &oam_buf[60];
+    e->x = (uint8)(0x40 + (tick & 0x1f));
+    e->y = 0x50;
+    e->charnum = 0x02;
+    e->flags = 0x30;
   }
   if (!guest && tick == 6) {
     // Dynamic background change on the host (like a door/torch tile): it must

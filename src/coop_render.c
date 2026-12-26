@@ -6,6 +6,7 @@
 #include "overworld.h"
 #include "load_gfx.h"
 #include "misc.h"
+#include "nmi.h"
 #include "assets.h"
 #include "snes/ppu.h"
 #include "snes/snes_regs.h"
@@ -17,6 +18,25 @@
 
 static int s_loaded_room = -1;
 static uint8 s_loaded_module;
+static uint8 s_loaded_overlay;
+
+// Rebuild an overworld ambient overlay (rain 0x9f, forest, mist, ...) into the
+// BG1 tilemap locally. The host blends it over BG2 with CGADSUB/TS and scrolls
+// BG1, all of which is streamed.
+static void LoadOverworldOverlayLocal(const CoopPos *p) {
+  uint8 ov = p->overlay_id;
+  uint16 area = overworld_screen_index;
+  map16_load_src_off = 0x390;
+  map16_load_var2 = (0x390 - 0x400 & 0xf80) >> 7;
+  map16_load_dst_off = (0x390 - 0x10 & 0x3e) >> 1;
+  overlay_index = ov;
+  overworld_screen_index = ov;
+  OverworldLoad_LoadSubOverlayMap32();
+  Map16ToMap8(&g_ram[0x4000], 0x1000);
+  NMI_UpdateSubscreenOverlay();
+  overworld_screen_index = area;
+  s_loaded_overlay = ov;
+}
 
 bool CoopRender_RoomLoaded(void) {
   return s_loaded_room >= 0;
@@ -103,6 +123,7 @@ static void LoadOverworldRoom(const CoopRoomCtx *ctx) {
   zelda_ppu_write(BG34NBA, 7);
   s_loaded_room = ctx->room;
   s_loaded_module = 9;
+  s_loaded_overlay = 0xff;  // force the overlay to be rebuilt
 }
 
 // Fill the visible part of the overworld BG2 ring (64x64 tiles) from the
@@ -179,8 +200,23 @@ static void SelectLinkGraphics(const CoopLinkPose *lp) {
   NMI_PreparePlayerGraphics();
 }
 
-// Host player: sprites live in the main OAM and their tiles in VRAM.
-static void ApplyHostPlayer(Ppu *ppu, const CoopLinkPose *lp) {
+// Other visible sprites (enemies, ancilla, effects) at the host's OAM slots,
+// so the guest's OAM is an exact copy of the host's (same priority order).
+static void ApplyOtherSprites(Ppu *ppu, const CoopPos *p) {
+  int n = p->oam_count > kCoop_MaxOamSprites ? kCoop_MaxOamSprites : p->oam_count;
+  for (int i = 0; i < n; i++) {
+    int s = p->oam_slot[i];
+    if (s >= 128)
+      continue;
+    ppu->oam[s * 2] = p->oam_x[i] | (p->oam_y[i] << 8);
+    ppu->oam[s * 2 + 1] = p->oam_chr[i] | (p->oam_attr[i] << 8);
+    ppu->oam[0x100 + (s >> 3)] |= (p->oam_ext[i] & 3) << (2 * (s & 7));
+  }
+}
+
+// Host player: sprites live in the main OAM (at the host's slots) and their
+// tiles in VRAM.
+static void ApplyHostPlayer(Ppu *ppu, const CoopLinkPose *lp, int base) {
   for (int i = 0; i < 128; i++) {
     ppu->oam[i * 2] = 0xf000;  // y = 0xf0 hides the sprite
     ppu->oam[i * 2 + 1] = 0;
@@ -188,10 +224,13 @@ static void ApplyHostPlayer(Ppu *ppu, const CoopLinkPose *lp) {
   memset(&ppu->oam[0x100], 0, 16 * sizeof(uint16));
   int n = lp->count > kCoop_MaxLinkSprites ? kCoop_MaxLinkSprites : lp->count;
   for (int i = 0; i < n; i++) {
-    ppu->oam[i * 2] = lp->x[i] | (lp->y[i] << 8);
-    ppu->oam[i * 2 + 1] = lp->chr[i] | (lp->attr[i] << 8);
+    int s = base + i;
+    if (s >= 128)
+      break;
+    ppu->oam[s * 2] = lp->x[i] | (lp->y[i] << 8);
+    ppu->oam[s * 2 + 1] = lp->chr[i] | (lp->attr[i] << 8);
     int hi = (lp->ext[i] & 1) | ((lp->ext[i] >> 1) & 1) << 1;
-    ppu->oam[0x100 + (i >> 3)] |= hi << (2 * (i & 7));
+    ppu->oam[0x100 + (s >> 3)] |= hi << (2 * (s & 7));
   }
   if (n) {
     SelectLinkGraphics(lp);
@@ -239,6 +278,14 @@ void CoopRender_ApplyPos(const CoopPos *p) {
       else if (mod == 9 || mod == 11)
         LoadOverworldRoom(&p->room_ctx);
     }
+  }
+  // Overworld ambient overlay (rain/forest/mist): rebuilt into the BG1 tilemap
+  // when the overlay id changes (and after a room reload).
+  if (s_loaded_module == 9) {
+    if (p->overlay_id == 0)
+      s_loaded_overlay = 0;
+    else if (p->overlay_id != s_loaded_overlay)
+      LoadOverworldOverlayLocal(p);
   }
 
   // Background PPU config exactly as the host renders the room.
@@ -291,8 +338,9 @@ void CoopRender_ApplyPos(const CoopPos *p) {
   if (s_loaded_module == 9 && (p->module == 9 || p->module == 11))
     BuildOverworldRing(p);
 
-  ApplyHostPlayer(ppu, &p->host);
+  ApplyHostPlayer(ppu, &p->host, p->host_oam_base & 0x7f);
   ApplyGuestPlayer(ppu, &p->guest);
+  ApplyOtherSprites(ppu, p);
 
   // Audio commands are edges: keep the newest non-zero one until the NMI
   // consumes it.

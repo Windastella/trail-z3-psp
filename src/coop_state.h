@@ -20,6 +20,7 @@ enum {
   kCoop_MaxLinkSprites = 12,
   kCoop_MaxRoomPatches = 48,
   kCoop_MaxTilePatches = 24,
+  kCoop_MaxOamSprites = 40,     // non-player sprites per frame
   kCoop_MaxPayload = 1024,   // must fit one GamePacket data area
 };
 
@@ -66,6 +67,9 @@ typedef struct CoopPos {
   uint32 seq;
   uint8 module, submodule;
   uint16 room;
+  // Ambient overlay id (rain 0x9f, forest 0x9d/0x9e, ...): the guest builds
+  // that overlay's BG1 tilemap locally.
+  uint8 overlay_id;
   // Background PPU config (the raw values the host renders a dungeon room
   // with). The guest writes them into its own PPU.
   uint8 tm, ts, bgmode, mosaic, inidisp, cgwsel, cgadsub;
@@ -74,8 +78,17 @@ typedef struct CoopPos {
   uint8 anim_phase;               // animated background tile phase (0..2)
   int16 bg1h, bg1v, bg2h, bg2v;   // BG1/BG2 scroll
   uint8 extra_left, extra_right, extra_bottom;
-  // Entities: only the two players are drawn on the guest.
+  // Entities: the two players, plus every other visible sprite the host draws
+  // (enemies, ancilla, effects). They are drawn after the player sprites.
   CoopLinkPose host, guest;
+  uint8 host_oam_base;                 // host Link's OAM slot (matches the host)
+  uint8 oam_count;
+  uint8 oam_slot[kCoop_MaxOamSprites];
+  uint8 oam_x[kCoop_MaxOamSprites];
+  uint8 oam_y[kCoop_MaxOamSprites];
+  uint8 oam_chr[kCoop_MaxOamSprites];
+  uint8 oam_attr[kCoop_MaxOamSprites];
+  uint8 oam_ext[kCoop_MaxOamSprites];   // bit0 = x high bit, bit1 = size
   // Audio commands the host NMI consumed this frame.
   uint8 music, sfx_ambient, sfx1, sfx2;
   // Dynamic background patches: words of the room's loaded background that

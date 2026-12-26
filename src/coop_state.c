@@ -138,6 +138,7 @@ int CoopPos_Encode(const CoopPos *in, uint8 *out, int cap) {
   W8(&w, in->module);
   W8(&w, in->submodule);
   W16(&w, in->room);
+  W8(&w, in->overlay_id);
   W8(&w, in->tm);
   W8(&w, in->ts);
   W8(&w, in->bgmode);
@@ -157,6 +158,19 @@ int CoopPos_Encode(const CoopPos *in, uint8 *out, int cap) {
   W8(&w, in->extra_bottom);
   WriteLinkPose(&w, &in->host);
   WriteLinkPose(&w, &in->guest);
+  W8(&w, in->host_oam_base);
+  {
+    uint8 no = in->oam_count > kCoop_MaxOamSprites ? kCoop_MaxOamSprites : in->oam_count;
+    W8(&w, no);
+    for (int i = 0; i < no; i++) {
+      W8(&w, in->oam_slot[i]);
+      W8(&w, in->oam_x[i]);
+      W8(&w, in->oam_y[i]);
+      W8(&w, in->oam_chr[i]);
+      W8(&w, in->oam_attr[i]);
+      W8(&w, in->oam_ext[i]);
+    }
+  }
   W8(&w, in->music);
   W8(&w, in->sfx_ambient);
   W8(&w, in->sfx1);
@@ -181,6 +195,7 @@ int CoopPos_Decode(const uint8 *in, int len, CoopPos *out) {
   ok &= R8(&r, &out->module);
   ok &= R8(&r, &out->submodule);
   ok &= R16(&r, &out->room);
+  ok &= R8(&r, &out->overlay_id);
   ok &= R8(&r, &out->tm);
   ok &= R8(&r, &out->ts);
   ok &= R8(&r, &out->bgmode);
@@ -200,6 +215,18 @@ int CoopPos_Decode(const uint8 *in, int len, CoopPos *out) {
   ok &= R8(&r, &out->extra_bottom);
   ok &= ReadLinkPose(&r, &out->host);
   ok &= ReadLinkPose(&r, &out->guest);
+  ok &= R8(&r, &out->host_oam_base);
+  ok &= R8(&r, &out->oam_count);
+  if (out->oam_count > kCoop_MaxOamSprites)
+    return -1;
+  for (int i = 0; i < out->oam_count && ok; i++) {
+    ok &= R8(&r, &out->oam_slot[i]);
+    ok &= R8(&r, &out->oam_x[i]);
+    ok &= R8(&r, &out->oam_y[i]);
+    ok &= R8(&r, &out->oam_chr[i]);
+    ok &= R8(&r, &out->oam_attr[i]);
+    ok &= R8(&r, &out->oam_ext[i]);
+  }
   ok &= R8(&r, &out->music);
   ok &= R8(&r, &out->sfx_ambient);
   ok &= R8(&r, &out->sfx1);

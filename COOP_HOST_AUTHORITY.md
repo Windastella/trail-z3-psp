@@ -140,11 +140,14 @@ The model was therefore flipped to a **thin guest**:
 u32 seq
 u8  module, submodule
 u16 room
+u8  overlay_id                        // ambient overlay (rain 0x9f, forest, ...)
 u8  tm, ts, bgmode, mosaic, inidisp, cgwsel, cgadsub
 u8  coldata[3], sc[4] (BG1SC..BG4SC), anim_phase
 i16 bg1h, bg1v, bg2h, bg2v            // camera scroll
 u8  extra_left, extra_right, extra_bottom
 CoopLinkPose host, guest              // 12 OAM entries + Link gfx selector
+u8  host_oam_base                     // host Link's OAM slot
+u8  oam_count; (slot, x, y, chr, attr, ext)[40]  // other visible sprites
 u8  music, sfx_ambient, sfx1, sfx2    // audio commands the host NMI consumed
 u8  tile_patch_count; (u16 addr, u16 value)[24]  // dynamic background patches
 u8  has_room_ctx; CoopRoomCtx room_ctx // only when the room changed
@@ -153,7 +156,9 @@ u8  has_room_ctx; CoopRoomCtx room_ctx // only when the room changed
 `CoopLinkPose` carries Link's 12 sprite entries (x, y, charnum, attr, extended
 bits) plus the `link_dma_*` inputs that select Link's tile graphics
 (`NMI_PreparePlayerGraphics`), so each device picks the same tiles from its own
-`kLinkGraphics`.
+`kLinkGraphics`. The host player's sprites go to the host's OAM slots
+(`host_oam_base`); every other visible sprite (enemies, ancilla, effects) is
+listed with its slot so the guest's OAM is an exact copy of the host's.
 
 ### 4.2 Room context (`CoopRoomCtx`, room change only)
 
@@ -185,6 +190,14 @@ rocks, event overlays, the dungeon-exit tile).
 - **Overworld ring**: `BuildOverworldRing()` rebuilds the visible part of the
   BG2 64x64 ring from the screen's map16 data + palette for the streamed camera
   every frame (the host streams columns into its ring as it scrolls).
+- **Overworld ambient overlay**: `LoadOverworldOverlayLocal()` rebuilds the
+  streamed `overlay_id` (rain 0x9f, forest, mist, ...) into the BG1 tilemap
+  (`OverworldLoad_LoadSubOverlayMap32` + `Map16ToMap8` + `NMI_UpdateSubscreenOverlay`).
+  Rain is that BG1 overlay blended over BG2 (`TS`/`CGADSUB`) and scrolled by the
+  streamed BG1 offsets — without it the guest blended stale BG1 data.
+- **Sprites**: the host player at the host's OAM slots, the guest player in the
+  `player2` buffers, and every other visible OAM entry (enemies, ancilla,
+  effects) at its host slot, so the guest draws what the host draws.
 - **Every frame** (`CoopRender_ApplyPos`): write the streamed background PPU
   registers with `zelda_ppu_write` (TM/TS/BGMODE/MOSAIC/INIDISP/CGWSEL/CGADSUB/
   COLDATA/BG1SC..BG4SC/BG1..2 HOFS/VOFS), side space, the animated-tile phase
@@ -402,6 +415,18 @@ up automatically by the wildcard build (`Makefile:2`).
     frame is repaired by the next one — no acks, no resync. On the overworld the
     guest patches `dung_bg2` before rebuilding the visible ring. `tests/coop.c`
     flips a tile on the host mid-session and checks the guest's digest matches.
+- **Phase 1e — overworld ambient overlay + enemies.**
+  - **Done:** `overlay_id` is streamed and the guest rebuilds the overlay's BG1
+    tilemap locally (fixes the rain rendering: it was blending stale BG1).
+    Every visible non-player OAM entry (enemies, ancilla, effects) is streamed
+    with its OAM slot and the host player is drawn at the host's slot, so the
+    guest's OAM is an exact copy of the host's. `tests/coop.sh` compares the
+    visible-OAM digest (with a synthetic moving enemy) and the overlay's BG1
+    tilemap digest for the rain screen. The Linux `Makefile` now tracks header
+    dependencies (`-MMD -MP`), which had been silently leaving stale objects.
+  - **Deferred:** per-frame sprite-CHR updates (`NMI_UpdateObjChar*`, animated
+    boss/beam tiles) are not streamed yet; enemy tiles come from the room's
+    `InitializeTilesets()`.
 - **Phase 1c — overworld background.**
   - **Done:** the guest rebuilds overworld screens locally too
     (`Overworld_LoadGFXAndScreenSize` + tilesets + palettes +

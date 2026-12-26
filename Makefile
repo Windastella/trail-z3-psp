@@ -17,7 +17,10 @@ LAUNCHER_OBJ := src/launcher.o
 include version.mk
 
 %.o : %.c
-	$(CC) -c $(CFLAGS) $< -o $@
+	$(CC) -c $(CFLAGS) -MMD -MP $< -o $@
+
+# Header dependencies: editing a header must rebuild everything that includes it.
+-include $(OBJS:.o=.d)
 
 zelda3_assets.dat:
 	@echo "Extracting game resources"
@@ -25,7 +28,7 @@ zelda3_assets.dat:
 
 clean: clean_obj clean_gen
 clean_obj:
-	@$(RM) $(OBJS) $(TARGET_EXEC)
+	@$(RM) $(OBJS) $(OBJS:.o=.d) $(TARGET_EXEC)
 clean_gen:
 	@$(RM) zelda3_assets.dat assets/zelda3_assets.dat assets/*.txt tables/*.png assets/sprites/*.png assets/*.yaml
 	@rm -rf assets/__pycache__ assets/dungeon assets/img assets/overworld assets/sound
