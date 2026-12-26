@@ -6,7 +6,7 @@ TRAIL brings the [snesrev/zelda3](https://github.com/snesrev/zelda3) reimplement
 
 TRAIL prioritizes PSP gameplay speed over pixel-accurate SNES emulation: tile layers, sprites, and compatible overlays are drawn natively by the PSP graphics engine, and some effects deliberately differ from the software reference.
 
-**Public beta.** Play solo on PSP or in PPSSPP. Use PPSSPP for multiplayer. [TRAIL 0.5.0 Beta release notes](RELEASE_NOTES.md)
+**Pre-release beta.** Play solo on PSP or in PPSSPP. Use PPSSPP for multiplayer. [TRAIL 0.6.0 Beta release notes](RELEASE_NOTES.md)
 
 ## Install and play
 
