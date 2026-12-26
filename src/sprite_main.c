@@ -4592,7 +4592,8 @@ void Probe(int k) {  // 85c15d
     PrepOamCoordsRet oam;
     if (Sprite_PrepOamCoordOrDoubleRet(k, &oam))
       return;
-    if ((oam.x | oam.y) >= 256)
+    int xt = enhanced_features0 & kFeatures0_ExtendScreen64 ? kExtendScreenSide : 0;
+    if ((uint16)(oam.x + xt) >= 256 + xt * 2 || oam.y >= 256)
       sprite_state[k] = 0;
   }
 }

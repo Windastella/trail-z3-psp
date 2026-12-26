@@ -760,8 +760,14 @@ void Ancilla01_SomariaBullet(int k) {  // 88851b
 bool Ancilla_ReturnIfOutsideBounds(int k, AncillaOamInfo *info) {  // 88862a
   static const uint8 kAncilla_FloorFlags[2] = {0x20, 0x10};
   info->flags = kAncilla_FloorFlags[ancilla_floor[k]];
-  if ((info->x = ancilla_x_lo[k] - BG2HOFS_copy2) >= 0xf4 ||
-      (info->y = ancilla_y_lo[k] - BG2VOFS_copy2) >= 0xf0) {
+  int xt = enhanced_features0 & kFeatures0_ExtendScreen64 ? kExtendScreenSide : 0;
+  info->x = ancilla_x_lo[k] - BG2HOFS_copy2;
+  info->y = ancilla_y_lo[k] - BG2VOFS_copy2;
+  // Without widescreen keep the original 256-wide bound; with it, use the full
+  // extended viewport so the ancilla neither wraps at 256 nor dies early.
+  bool outside = xt == 0 ? ((uint8)info->x >= 0xf4)
+                         : ((uint16)(info->x + xt + 12) >= 256 + xt * 2);
+  if (outside || info->y >= 0xf0) {
     ancilla_type[k] = 0;
     return true;
   }
@@ -928,7 +934,8 @@ bool Ancilla_CheckTileCollisionOneFloor(int k) {  // 888a03
 }
 
 bool Ancilla_CheckTileCollision_targeted(int k, uint16 x, uint16 y) {  // 888a26
-  if ((uint16)(y - BG2VOFS_copy2) >= 224 || (uint16)(x - BG2HOFS_copy2) >= 256)
+  int xt = enhanced_features0 & kFeatures0_ExtendScreen64 ? kExtendScreenSide : 0;
+  if ((uint16)(y - BG2VOFS_copy2) >= 224 || (uint16)(x - BG2HOFS_copy2 + xt) >= 256 + xt * 2)
     return 0;
   uint8 tile_attr;
   if (!player_is_indoors) {
@@ -1000,7 +1007,8 @@ bool Ancilla_CheckTileCollision_Class2_Inner(int k) {  // 888c43
   uint16 x = Ancilla_GetX(k) + kAncilla_CheckTileColl_X[ancilla_dir[k]];
   uint16 y = Ancilla_GetY(k) + kAncilla_CheckTileColl_Y[ancilla_dir[k]];
 
-  if ((uint16)(y - BG2VOFS_copy2) >= 224 || (uint16)(x - BG2HOFS_copy2) >= 256)
+  int xt = enhanced_features0 & kFeatures0_ExtendScreen64 ? kExtendScreenSide : 0;
+  if ((uint16)(y - BG2VOFS_copy2) >= 224 || (uint16)(x - BG2HOFS_copy2 + xt) >= 256 + xt * 2)
     return false;
   uint8 tile_attr;
   if (!player_is_indoors) {
@@ -1050,7 +1058,7 @@ void Ancilla04_BeamHit(int k) {  // 888d19
   uint8 r6 = ancilla_y - BG2VOFS_copy2;
   for (int i = 3; i >= 0; i--, oam++) {
     int m = j * 4 + i;
-    uint8 x = info.x + kBeamHit_X[m];
+    uint16 x = info.x + kBeamHit_X[m];
     uint8 y = info.y + kBeamHit_Y[m];
     uint16 x_adj = (uint16)(ancilla_x + (int8)(x - r7) - BG2HOFS_copy2);
     uint16 y_adj = (uint16)(ancilla_y + (int8)(y - r6) - BG2VOFS_copy2 + 0x10);
@@ -2087,15 +2095,18 @@ void IceShotSpread_Draw(int k) {  // 88a571
     uint16 y = info.y + (int8)kIceShotSpread_XY[j * 2 + 0];
     uint16 x = info.x + (int8)kIceShotSpread_XY[j * 2 + 1];
     uint8 yv = 0xf0;
-    if (x < 256 && y < 256) {
+    uint8 ext = 0;
+    int xt = enhanced_features0 & kFeatures0_ExtendScreen64 ? kExtendScreenSide : 0;
+    if ((uint16)(x + xt) < 256 + xt * 2 && y < 256) {
       oam->x = x;
+      ext = (uint8)(x >> 8 & 1);
       if (y < 224)
         yv = y;
     }
     oam->y = yv;
     oam->charnum = kIceShotSpread_CharFlags[j * 2 + 0];
     oam->flags = kIceShotSpread_CharFlags[j * 2 + 1] & ~0x30 | HIBYTE(oam_priority_value);
-    bytewise_extended_oam[oam - oam_buf] = 0;
+    bytewise_extended_oam[oam - oam_buf] = ext;
     oam = Ancilla_AllocateOamFromCustomRegion(oam + 1);
   }
   oam = GetOamCurPtr();
@@ -4150,7 +4161,8 @@ after_stuff:
                  kTravelBird_Draw_Flags[0] | 0x30 | kTravelBirdIntro_Tab0[ancilla_dir[k] & 1], 2);
   oam++;
   AncillaDraw_Shadow(oam, 1, info.x, info.y + 48, 0x30);
-  if (!sign16(info.x) && info.x >= 248) {
+  int xt = enhanced_features0 & kFeatures0_ExtendScreen64 ? kExtendScreenSide : 0;
+  if (!sign16(info.x) && info.x >= 248 + xt) {
     ancilla_type[k] = 0;
     submodule_index = 0;
     link_item_flute = 3;
@@ -4740,7 +4752,8 @@ endif_5:
   if (ancilla_step[k])
     AncillaDraw_Shadow(oam, 1, info.x - 7, info.y + 28, 0x30);
 
-  if (!sign16(info.x) && info.x >= 0x130) {
+  int xt = enhanced_features0 & kFeatures0_ExtendScreen64 ? kExtendScreenSide : 0;
+  if (!sign16(info.x) && info.x >= 0x130 + xt) {
     ancilla_type[k] = 0;
     if (!ancilla_L[k] && ancilla_step[k]) {
       submodule_index = 10;

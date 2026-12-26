@@ -63,12 +63,15 @@ static inline void SetOamHelper1(OamEnt *oam, uint16 x, uint8 y, uint8 charnum, 
   bytewise_extended_oam[oam - oam_buf] = big | (x >> 8 & 1);
 }
 
-static inline void SetOamPlain(OamEnt *oam, uint8 x, uint8 y, uint8 charnum, uint8 flags, uint8 big) {
+static inline void SetOamPlain(OamEnt *oam, uint16 x, uint16 y, uint8 charnum, uint8 flags, uint8 big) {
   oam->x = x;
   oam->y = y;
   oam->charnum = charnum;
   oam->flags = flags;
-  bytewise_extended_oam[oam - oam_buf] = big;
+  // Stage 9 of X (bit 0 of the extended OAM byte) must follow the full
+  // coordinate so sprites/ancillas in the widescreen side columns do not wrap
+  // modulo 256.
+  bytewise_extended_oam[oam - oam_buf] = big | (x >> 8 & 1);
 }
 
 

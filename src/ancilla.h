@@ -9,7 +9,7 @@ typedef struct CheckPlayerCollOut {
 } CheckPlayerCollOut;
 
 typedef struct AncillaOamInfo {
-  uint8 x;
+  uint16 x;
   uint8 y;
   uint8 flags;
 } AncillaOamInfo;

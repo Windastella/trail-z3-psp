@@ -1843,8 +1843,16 @@ bool Sprite_PrepOamCoordOrDoubleRet(int k, PrepOamCoordsRet *ret) {  // 86e41e
   ret->flags = sprite_oam_flags[k] ^ sprite_obj_prio[k];
   ret->r4 = 0;
   int xt = (enhanced_features0 & kFeatures0_ExtendScreen64) ? kExtendScreenSide : 0;
+  // Keep the sprite inside the 512-pixel OAM X window [xt - 256, 256 + xt)
+  // so off-screen sprites cannot wrap into the visible widescreen columns.
+  int x_lo = -0x40 - xt, x_hi = 0x130 + xt;
+  if (xt != 0) {
+    int win_lo = xt - 256, win_hi = 256 + xt;
+    if (x_lo < win_lo) x_lo = win_lo;
+    if (x_hi > win_hi) x_hi = win_hi;
+  }
 
-  if ((uint16)(x + 0x40 + xt) >= (0x170 + xt * 2) ||
+  if ((uint16)(x - x_lo) >= (uint16)(x_hi - x_lo) ||
       (uint16)(y + 0x40) >= 0x170 && !(sprite_flags4[k] & 0x20)) {
     sprite_pause[k]++;
     if (!(sprite_defl_bits[k] & 0x80))
@@ -3338,12 +3346,14 @@ void Garnish13_PyramidDebris(int k) {  // 89b216
   garnish_x_lo[k] = x >> 8;
 
   garnish_y_vel[k] = garnish_y_vel[k] + 3;
-  uint8 t;
-  if ((t = garnish_x_lo[k] - BG2HOFS_copy2) >= 248) {
+  int xt = enhanced_features0 & kFeatures0_ExtendScreen64 ? kExtendScreenSide : 0;
+  uint16 sx = Garnish_GetX(k) - BG2HOFS_copy2;
+  if ((uint16)(sx + xt) >= 248 + xt * 2) {
     garnish_type[k] = 0;
     return;
   }
-  oam->x = t;
+  oam->x = sx;
+  uint8 t;
   if ((t = garnish_y_lo[k] - BG2VOFS_copy2) >= 240) {
     garnish_type[k] = 0;
     return;
@@ -3351,7 +3361,7 @@ void Garnish13_PyramidDebris(int k) {  // 89b216
   oam->y = t;
   oam->charnum = 0x5c;
   oam->flags = (frame_counter << 3) & 0xc0 | 0x34;
-  bytewise_extended_oam[oam - oam_buf] = 0;
+  bytewise_extended_oam[oam - oam_buf] = (uint8)(sx >> 8 & 1);
 }
 
 void Garnish11_WitheringGanonBatFlame(int k) {  // 89b2b2
@@ -3512,8 +3522,9 @@ void Garnish04_LaserTrail(int k) {  // 89b5bb
 bool Garnish_ReturnIfPrepFails(int k, Point16U *pt) {  // 89b5de
   uint16 x = Garnish_GetX(k) - BG2HOFS_copy2;
   uint16 y = Garnish_GetY(k) - BG2VOFS_copy2;
+  int xt = enhanced_features0 & kFeatures0_ExtendScreen64 ? kExtendScreenSide : 0;
 
-  if (x >= 256 || y >= 256) {
+  if ((uint16)(x + xt) >= 256 + xt * 2 || y >= 256) {
     garnish_type[k] = 0;
     return true;
   }

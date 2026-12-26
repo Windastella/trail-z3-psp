@@ -22,6 +22,24 @@ int main(void) {
   assert(PpuExtraBottomMax(kPpuRenderFlags_Height272) == 48);
   assert(224 + PpuExtraBottomMax(kPpuRenderFlags_Height272) == 272);
 
+  // Sprite/ancilla OAM round-trip. The PPU unwraps 9-bit X at 256 + extra, so
+  // any screen X inside [-(512 - (256 + extra)), 256 + extra) must encode
+  // (9th bit from the full coordinate) and decode back unchanged instead of
+  // wrapping at the original 256-pixel viewport.
+  {
+    int extra = kPpuExtraLeftRight;
+    int split = 256 + extra;
+    for (int sx = -(512 - split); sx < split; sx++) {
+      uint16 ux = (uint16)sx;
+      uint8 oamx = (uint8)ux;
+      uint8 high = (uint8)((ux >> 8) & 1);
+      int dec = oamx + high * 256;
+      if (dec >= split)
+        dec -= 512;
+      assert(dec == sx);
+    }
+  }
+
   puts("Viewport checks passed");
   return 0;
 }
