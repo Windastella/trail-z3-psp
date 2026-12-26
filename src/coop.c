@@ -151,16 +151,6 @@ static void Viewport_AdoptActiveAsMain(void) {
   s_active_viewport = kViewport_Main;
 }
 
-// Select the viewport that the local display renders. The host renders the
-// primary player's viewport; the guest renders the guest's viewport while it
-// is active. During menus and transitions both systems show the primary view.
-static void Coop_SelectLocalViewport(void) {
-  if (coop_role == kSessionRole_Guest && active && joined && moved)
-    Viewport_Select(kViewport_Guest);
-  else
-    Viewport_Select(kViewport_Main);
-}
-
 void Coop_ResetPlayers(void) {
   joined = swapped = guest_menu = have_items = moved = active = arriving = false;
   memset(guest_pad, 0, sizeof(guest_pad));
@@ -355,12 +345,8 @@ void Coop_MoveGuest(void) {
   // Host control and edge checks run first. Once an exit has fired, no other
   // control handler can choose another exit during the same simulation tick.
   if (!active || moved || Room() != start_room || main_module_index != start_module ||
-      flag_is_link_immobilized || !Coop_EnterGuest()) {
-    // Make sure the local display ends up with its own viewport even when the
-    // guest was not simulated this tick.
-    Coop_SelectLocalViewport();
+      flag_is_link_immobilized || !Coop_EnterGuest())
     return;
-  }
   moved = true;
   // Simulate the guest in its own viewport.
   Viewport_Select(kViewport_Guest);
@@ -375,7 +361,6 @@ void Coop_MoveGuest(void) {
     main_module_index = 14;
     submodule_index = 1;
     active = false;
-    Coop_SelectLocalViewport();
     return;
   }
   bool overworld = !player_is_indoors;
@@ -419,10 +404,9 @@ void Coop_MoveGuest(void) {
     SaveMapScroll(&guest_map_scroll);
     LoadMapScroll(&host_map_scroll);
   }
-  // Restore the host viewport, then pick the viewport rendered by this system.
+  // Shared actors update with the same camera on both systems.
   Viewport_Select(kViewport_Main);
   Coop_LeaveGuest();
-  Coop_SelectLocalViewport();
 }
 
 // LinkOam_Main writes 8-bit coordinates. Recover each piece's offset from
@@ -441,6 +425,59 @@ static bool ClipPlayerOam(OamEnt *oam, uint8 *extended, int x, int y) {
   }
   *extended = (*extended & ~1) | ((tile_x & 0x100) != 0);
   return true;
+}
+
+// Select the guest camera only after the shared actor update has finished.
+static void Coop_ProjectGuestView(int link_oam_base) {
+  int old_x = BG2HOFS_copy2, old_y = BG2VOFS_copy2;
+  int shake_x = (int16)(BG2HOFS_copy - old_x);
+  int shake_y = (int16)(BG2VOFS_copy - old_y);
+  int bg1_offset_x = (int16)(BG1HOFS_copy - BG1HOFS_copy2);
+  int bg1_offset_y = (int16)(BG1VOFS_copy - BG1VOFS_copy2);
+  Viewport_Select(kViewport_Guest);
+  int dx = (int16)(old_x - BG2HOFS_copy2);
+  int dy = (int16)(old_y - BG2VOFS_copy2);
+  BG2HOFS_copy = BG2HOFS_copy2 + shake_x;
+  BG2VOFS_copy = BG2VOFS_copy2 + shake_y;
+  BG1HOFS_copy = BG1HOFS_copy2 + bg1_offset_x;
+  BG1VOFS_copy = BG1VOFS_copy2 + bg1_offset_y;
+  if (player_is_indoors && dung_hdr_collision_2_mirror) {
+    BG1HOFS_copy = BG2HOFS_copy + dung_floor_x_offs;
+    BG1VOFS_copy = BG2VOFS_copy + dung_floor_y_offs;
+  }
+  if (dx == 0 && dy == 0)
+    return;
+
+  int side = g_zenv.ppu->extraLeftRight;
+  int height = (g_zenv.ppu->renderFlags & kPpuRenderFlags_Height240) ? 240 : 224;
+  for (int i = 0; i < 128; i++) {
+    OamEnt *oam = &oam_buf[i];
+    if (oam->y == 0xf0)
+      continue;
+    if (i >= link_oam_base && i < link_oam_base + 12) {
+      // Link's full world position is available to the clipping pass below.
+      oam->x += dx;
+      oam->y += dy;
+      continue;
+    }
+    uint8 *extended = &bytewise_extended_oam[i];
+    int x = oam->x + ((*extended & 1) << 8);
+    int y = oam->y;
+    if (x >= 256 + side)
+      x -= 512;
+    if (y > 0xf0)
+      y -= 256;
+    x += dx;
+    y += dy;
+    int size = (*extended & 2) ? 16 : 8;
+    if (x + size <= -side || x >= 256 + side || y + size <= 0 || y >= height) {
+      oam->y = 0xf0;
+      continue;
+    }
+    oam->x = (uint8)x;
+    oam->y = (uint8)y;
+    *extended = (*extended & ~1) | ((x & 0x100) != 0);
+  }
 }
 
 // LinkOam_Main and the graphics selector normally share twelve sprite entries
@@ -519,9 +556,11 @@ void Coop_EndPlayers(void) {
     arriving = false;
   }
   if (active && moved) {
+    int base = sort_sprites_offset_into_oam_buffer >> 2;
+    if (coop_role == kSessionRole_Guest)
+      Coop_ProjectGuestView(base);
     int x = (int16)(link_x_coord - BG2HOFS_copy2);
     int y = (int16)(link_y_coord - BG2VOFS_copy2);
-    int base = sort_sprites_offset_into_oam_buffer >> 2;
     host_sprite_visible = false;
     for (int i = base; i < base + 12; i++)
       host_sprite_visible |= ClipPlayerOam(&oam_buf[i], &bytewise_extended_oam[i], x, y);
