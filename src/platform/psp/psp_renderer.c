@@ -60,6 +60,15 @@ enum {
   kLine_Software,
 };
 
+// Background/subscreen draw modes. Normal and SubBackdrop/Additive/Subtract
+// select the CLUT and blend state used for a native span.
+enum {
+  kBgDraw_Normal,
+  kBgDraw_SubBackdrop,
+  kBgDraw_Additive,
+  kBgDraw_Subtract,
+};
+
 typedef struct PspLineState {
   uint8 kind;
   uint8 screenEnabled[2];
@@ -74,6 +83,7 @@ typedef struct PspLineState {
   uint8 forcedBlank;
   uint8 subBackdrop;
   uint8 subAdditive;
+  uint8 subDark;
   uint32 windowsel;
   BgLayer bgLayer[4];
   uint8 spriteCount;
@@ -88,7 +98,7 @@ typedef struct PspSpan {
 typedef struct PspClutKey {
   uint8 layer, palette;
   uint8 brightness, mathEnabled, addSubscreen, subtractColor, halfColor;
-  uint8 fixedR, fixedG, fixedB;
+  uint8 fixedR, fixedG, fixedB, subDark;
 } PspClutKey;
 
 enum {
@@ -335,7 +345,7 @@ static void PspEnsureBgTilesForRow(Ppu *ppu, const PspLineState *ls, int layer, 
 static void PspEnsureLineAtlas(Ppu *ppu, PspLineState *ls, const PpuSpriteSliver *slivers,
                                int count, int y) {
   for (int sub = 0; sub < 2; sub++) {
-    if (sub && !ls->subBackdrop && !ls->subAdditive)
+    if (sub && !ls->subBackdrop && !ls->subAdditive && !ls->subDark)
       continue;
     for (int layer = 0; layer < 3; layer++) {
       if (!(ls->screenEnabled[sub] & (1 << layer)))
@@ -414,6 +424,7 @@ static int PspGetClut(const Ppu *ppu, const PspLineState *ls, int layer, int pal
   key.fixedR = ls->fixedR;
   key.fixedG = ls->fixedG;
   key.fixedB = ls->fixedB;
+  key.subDark = ls->subDark;
   for (int i = 0; i < s_clutCount; i++)
     if (memcmp(&s_clutKeys[i], &key, sizeof(key)) == 0)
       return i;
@@ -451,10 +462,20 @@ static int PspGetClut(const Ppu *ppu, const PspLineState *ls, int layer, int pal
       }
       out[i] = PspPackColor5551(map[r], map[g], map[b]);
     }
+  } else if (layer == 5) {
+    // Dark-room lamp cone subtract operand. Index 0 (a transparent cone tile
+    // pixel) carries the fixed color; opaque pixels carry their raw palette
+    // color. The subtract pass reads this as an opaque texture (alpha test
+    // off), so both subtract from the main screen.
+    out[0] = PspPackColor5551(ls->fixedR, ls->fixedG, ls->fixedB);
+    for (int i = 1; i < 16; i++) {
+      uint16 color = ppu->cgram[palette * 16 + i];
+      out[i] = PspPackColor5551(color & 31, (color >> 5) & 31, (color >> 10) & 31);
+    }
   } else if (layer == 3) {
     // Sprites: all 8 palettes encoded as palette * 16 + pixel.
     for (int p = 0; p < 8; p++) {
-      int mathLayer = p >= 4 ? 4 : 6;
+      int mathLayer = ls->subDark ? 6 : (p >= 4 ? 4 : 6);
       for (int i = 1; i < 16; i++) {
         uint16 color = ppu->cgram[0x80 + p * 16 + i];
         out[p * 16 + i] = PspTransformFixed(ls, bright, brightHalf, mathLayer, color);
@@ -463,10 +484,11 @@ static int PspGetClut(const Ppu *ppu, const PspLineState *ls, int layer, int pal
   } else {
     bool depth4 = layer != 2;
     int maxEntry = depth4 ? 16 : 4;
+    int mathLayer = ls->subDark ? 6 : layer;
     for (int i = 1; i < maxEntry; i++) {
       int cgIndex = depth4 ? palette * 16 + i : palette * 4 + i;
       uint16 color = ppu->cgram[cgIndex];
-      out[i] = PspTransformFixed(ls, bright, brightHalf, layer, color);
+      out[i] = PspTransformFixed(ls, bright, brightHalf, mathLayer, color);
     }
   }
   sceKernelDcacheWritebackRange(out, kClutEntries * sizeof(out[0]));
@@ -476,7 +498,7 @@ static int PspGetClut(const Ppu *ppu, const PspLineState *ls, int layer, int pal
 static uint16 PspBackdropColor(const Ppu *ppu, const PspLineState *ls) {
   uint8 bright[64], brightHalf[64];
   PspBuildBrightness(ls->brightness, bright, brightHalf);
-  return PspTransformFixed(ls, bright, brightHalf, 5, ppu->cgram[0]);
+  return PspTransformFixed(ls, bright, brightHalf, ls->subDark ? 6 : 5, ppu->cgram[0]);
 }
 
 static void PspCaptureLineState(const Ppu *ppu, PspLineState *ls) {
@@ -554,6 +576,18 @@ static uint8 PspClassifyLine(PspLineState *ls) {
       ls->subAdditive = 1;
       return kLine_NativeFixed;
     }
+    // Dark-room lamp/light-cone subtraction (Hyrule Castle sewers, Palace of
+    // Darkness, Castle tower, ...): BG1 is the only subscreen layer and it
+    // subtracts in place of the fixed color wherever it is opaque. The main
+    // screen is BG2 (+BG3 HUD) and OBJ, with BG2/OBJ/backdrop math-enabled.
+    // Draw the main screen raw and subtract the BG1 cone with the GE instead of
+    // the per-pixel software compositor.
+    if (ls->subtractColor && !ls->halfColor && ls->screenEnabled[1] == 0x01 &&
+        (ls->screenEnabled[0] & 0x09) == 0 && (ls->screenEnabled[0] & 0x02) != 0 &&
+        (ls->mathEnabled & 0x36) == 0x32) {
+      ls->subDark = 1;
+      return kLine_NativeFixed;
+    }
     // Other rendered-subscreen combinations need per-pixel main/subscreen
     // resolution; keep those spans on the exact reference compositor.
     return kLine_Software;
@@ -571,6 +605,17 @@ static bool PspSpritePriorityConflict(const PpuSpriteSliver *slivers, int count)
       if (dx > -8 && dx < 8 && slivers[j].prio > slivers[i].prio)
         return true;
     }
+  }
+  return false;
+}
+
+// The first half of the sprite palettes (0-3) is never color-mathed on the
+// SNES. The dark-room subtract pass covers the whole span, so leave rows with
+// such a sprite on the exact software compositor.
+static bool PspAnyNonMathSprite(const PpuSpriteSliver *slivers, int count) {
+  for (int i = 0; i < count; i++) {
+    if ((slivers[i].palette & 7) < 4)
+      return true;
   }
   return false;
 }
@@ -604,6 +649,11 @@ static void PspProcessLine(Ppu *ppu, int line) {
   }
   if (kind == kLine_NativeFixed && (ls->screenEnabled[0] & 0x10) &&
       PspSpritePriorityConflict(slivers, count)) {
+    kind = kLine_Software;
+    ppu_prepareLine(ppu, line, NULL, NULL, true);
+  }
+  if (kind == kLine_NativeFixed && ls->subDark &&
+      PspAnyNonMathSprite(slivers, count)) {
     kind = kLine_Software;
     ppu_prepareLine(ppu, line, NULL, NULL, true);
   }
@@ -680,6 +730,18 @@ static void PspSetAdditiveAtlasState(bool half) {
     sceGuBlendFunc(GU_ADD, GU_FIX, GU_FIX, 0xffffffffu, 0xffffffffu);
 }
 
+// Dark-room lamp cone subtract (rain/forest/mist's subtractive counterpart):
+// dst - src in the 5551 framebuffer, saturating at zero. The cone CLUT is
+// opaque everywhere, so alpha test is off and transparent cone pixels subtract
+// the fixed color.
+static void PspSetSubtractAtlasState(void) {
+  sceGuEnable(GU_TEXTURE_2D);
+  sceGuDisable(GU_ALPHA_TEST);
+  sceGuEnable(GU_BLEND);
+  sceGuTexFunc(GU_TFX_REPLACE, GU_TCC_RGB);
+  sceGuBlendFunc(GU_REVERSE_SUBTRACT, GU_FIX, GU_FIX, 0xffffffffu, 0xffffffffu);
+}
+
 static void PspSetSoftState(void) {
   sceGuEnable(GU_TEXTURE_2D);
   sceGuDisable(GU_ALPHA_TEST);
@@ -743,7 +805,7 @@ static void PspAtlasHashPin(int tex, PspVertex *v, int vertex_count) {
 }
 
 static void PspDrawBgVerts(const PspLineState *ls, int layer, int palette, int y0, int y1,
-                           const PspVertex *verts, int vertex_count, bool subClut, bool additive) {
+                           const PspVertex *verts, int vertex_count, int mode) {
   if (vertex_count <= 0)
     return;
   bool pin = PspAtlasHashPinNeeded(kTextureBg);
@@ -751,16 +813,23 @@ static void PspDrawBgVerts(const PspLineState *ls, int layer, int palette, int y
   int bytes = draw_count * (int)sizeof(PspVertex);
   PspMaybeFlush(bytes + 512);
   PspBindTexture(kTextureBg);
-  if (additive)
+  if (mode == kBgDraw_Additive)
     PspSetAdditiveAtlasState(ls->halfColor != 0);
+  else if (mode == kBgDraw_Subtract)
+    PspSetSubtractAtlasState();
   else
     PspSetOpaqueAtlasState();
   int ax = layer == 2 ? s_viewportX + s_extraLeftRight
                       : s_viewportX + (s_extraLeftRight - ls->extraLeftCur);
   int aw = layer == 2 ? 256 : 256 + ls->extraLeftCur + ls->extraRightCur;
   sceGuScissor(ax, s_viewportY + y0, aw, y1 - y0);
-  int clut = subClut ? PspGetClut(g_zenv.ppu, ls, 4, palette)
-                     : PspGetClut(g_zenv.ppu, ls, layer, palette);
+  int clut;
+  if (mode == kBgDraw_SubBackdrop)
+    clut = PspGetClut(g_zenv.ppu, ls, 4, palette);
+  else if (mode == kBgDraw_Subtract)
+    clut = PspGetClut(g_zenv.ppu, ls, 5, palette);
+  else
+    clut = PspGetClut(g_zenv.ppu, ls, layer, palette);
   sceGuClutLoad(2, s_clutData[clut]);
   PspVertex *v = sceGuGetMemory(bytes);
   memcpy(v, verts, (size_t)(vertex_count * sizeof(PspVertex)));
@@ -813,15 +882,17 @@ static void PspDrawBgSpanLayer(const PspSpan *sp, int layer, bool prioHigh) {
   }
   for (int palette = 0; palette < 8; palette++) {
     if (counts[palette])
-      PspDrawBgVerts(ls, layer, palette, sp->y0, sp->y1, s_bgVerts[palette], counts[palette], false, false);
+      PspDrawBgVerts(ls, layer, palette, sp->y0, sp->y1, s_bgVerts[palette], counts[palette], kBgDraw_Normal);
   }
 }
 
-// BG1 subscreen span: either the backdrop+subscreen composite (subBackdrop) or
-// the additive overlay (subAdditive).
-static void PspDrawSubOverlaySpan(const PspSpan *sp, bool additive) {
+// BG1 subscreen span: the backdrop+subscreen composite (subBackdrop), the
+// additive overlay (subAdditive), or the dark-room lamp-cone subtract
+// (subDark).
+static void PspDrawSubOverlaySpan(const PspSpan *sp, int mode) {
   const PspLineState *ls = sp->state;
-  if (additive ? !ls->subAdditive : !ls->subBackdrop)
+  if (mode == kBgDraw_SubBackdrop ? !ls->subBackdrop :
+      mode == kBgDraw_Additive ? !ls->subAdditive : !ls->subDark)
     return;
   if (!(ls->screenEnabled[1] & 1))
     return;
@@ -862,19 +933,23 @@ static void PspDrawSubOverlaySpan(const PspSpan *sp, bool additive) {
   }
   for (int palette = 0; palette < 8; palette++) {
     if (counts[palette])
-      PspDrawBgVerts(ls, layer, palette, sp->y0, sp->y1, s_bgVerts[palette], counts[palette],
-                     !additive, additive);
+      PspDrawBgVerts(ls, layer, palette, sp->y0, sp->y1, s_bgVerts[palette], counts[palette], mode);
   }
 }
 
 static void PspDrawSubBackdrops(void) {
   for (int i = 0; i < s_spanCount; i++)
-    PspDrawSubOverlaySpan(&s_spans[i], false);
+    PspDrawSubOverlaySpan(&s_spans[i], kBgDraw_SubBackdrop);
 }
 
 static void PspDrawSubAdditives(void) {
   for (int i = 0; i < s_spanCount; i++)
-    PspDrawSubOverlaySpan(&s_spans[i], true);
+    PspDrawSubOverlaySpan(&s_spans[i], kBgDraw_Additive);
+}
+
+static void PspDrawSubDarken(void) {
+  for (int i = 0; i < s_spanCount; i++)
+    PspDrawSubOverlaySpan(&s_spans[i], kBgDraw_Subtract);
 }
 
 static void PspDrawSpriteVerts(int tex, const PspLineState *ls, const PspVertex *verts,
@@ -973,6 +1048,7 @@ static bool PspBgStateEqual(const PspLineState *a, const PspLineState *b) {
   if (a->kind != b->kind ||
       a->subBackdrop != b->subBackdrop ||
       a->subAdditive != b->subAdditive ||
+      a->subDark != b->subDark ||
       a->screenEnabled[0] != b->screenEnabled[0] ||
       a->screenEnabled[1] != b->screenEnabled[1] ||
       a->mathEnabled != b->mathEnabled ||
@@ -1105,10 +1181,11 @@ static void PspDrawNativeFrame(void) {
     case 11: PspDrawBgLayerAllSpans(1, true); break;
     case 12: PspDrawBgLayerAllSpans(0, true); break;
     case 15:
-      // Additive BG1 subscreen overlay (rain/forest/mist) goes over the main
-      // screen's BG2/OBJ but under BG3's high-priority tiles (the HUD, which
-      // the SNES excludes from color math).
+      // Additive BG1 subscreen overlay (rain/forest/mist) and the dark-room
+      // lamp-cone subtract go over the main screen's BG2/OBJ but under BG3's
+      // high-priority tiles (the HUD, which the SNES excludes from color math).
       PspDrawSubAdditives();
+      PspDrawSubDarken();
       PspDrawBgLayerAllSpans(2, true);
       break;
     }

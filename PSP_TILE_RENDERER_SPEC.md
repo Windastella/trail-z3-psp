@@ -36,6 +36,24 @@ SNES. Differences from the reference: brightness is applied per layer instead of
 after the sum, and the fixed color comes from the main layers' CLUT bake. Every
 other color-math shape keeps the exact software compositor.
 
+**Approved approximation — dark-room lamp-cone subtraction (Hyrule Castle sewers, Palace of Darkness, Castle tower).**
+Approved because the exact per-pixel color math puts the whole dark room through
+the software compositor every frame (the light cone follows the player, so every
+scanline is affected). Spans whose color math is a BG1-only subtractive subscreen
+over the main screen (`CGADSUB` subtract mode, no half color, BG1 subscreen,
+BG2+OBJ+backdrop math-enabled, BG3/BG4 out of the math, main = BG2 (+BG3 HUD) and
+OBJ) now draw natively: the main layers are drawn with brightness only (no
+fixed-color bake), then BG1 is subtracted with the GE's reverse-subtract blend
+(`GU_REVERSE_SUBTRACT`, 5551 saturation at zero) with the cone CLUT mapping
+transparent tile pixels to the fixed color and opaque pixels to their palette
+color, drawn before BG3's high-priority tiles so the HUD stays out of the
+subtract as on the SNES. Rows carrying a first-half sprite palette (0-3, never
+color-mathed on the SNES) stay on the exact software compositor. Differences from
+the reference: brightness is applied to the main layers before the subtraction
+instead of after it (identical at full brightness, which the dark rooms use), and
+BG3's low-priority tiles (transparent in these rooms) are subject to the
+subtract pass. Every other color-math shape keeps the exact software compositor.
+
 ## Cache, memory, and submission
 
 - Cache tile graphics by live character address, bit depth, and source version. If atlas entries contain expanded colors, also key them by the relevant palette version and any baked brightness state. Compare the source words and palette entries on first use each frame so direct writes and loads cannot leave the cache stale. Add write-range tracking only if profiling shows that validation is expensive and every relevant writer is covered.

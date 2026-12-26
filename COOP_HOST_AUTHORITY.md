@@ -447,6 +447,12 @@ host viewport and cannot start transitions.
     additive BG1-subscreen blend (`GU_ADD`) over the main screen instead of the
     per-pixel software color-math path — detected from PPU state so rain,
     forest and mist all take it (see `PSP_TILE_RENDERER_SPEC.md`).
+  - **Renderer (dark rooms):** the PSP renderer also draws the subtractive
+    dark-room lamp cone (Hyrule Castle sewers, Palace of Darkness, Castle
+    tower) natively — the main screen is drawn raw and the BG1 subscreen cone is
+    subtracted with the GE's reverse-subtract blend — instead of the per-pixel
+    software color-math path, detected from PPU state so every dark room takes
+    it (see `PSP_TILE_RENDERER_SPEC.md`).
   - **Deferred:** per-frame sprite-CHR updates (`NMI_UpdateObjChar*`, animated
     boss/beam tiles) are not streamed yet; enemy tiles come from the room's
     `InitializeTilesets()`.
