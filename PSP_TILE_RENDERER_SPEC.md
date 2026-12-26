@@ -22,6 +22,18 @@ The visible output remains a **424×240 viewport centered at 1:1 integer scale o
 | Windows, mosaic, forced blank, and raster effects | Convert layer and color windows to clipped spans and group adjacent rows with identical state. Preserve window combination rules, mosaic origin and sample phase, blacked-out regions, and per-line enable or scroll changes. |
 | Darkness, rain, flashes, fades, and transitions | Preserve main/subscreen priority resolution, per-layer math eligibility, fixed-color or subscreen operands, saturation, half-add and half-subtract, brightness, and color-window behavior in the reference's order. Use GE passes only where their RGB555 result matches. Composite incompatible spans in software and upload their results as a bounded region or strip. [Reference composition](snes/ppu.c#L1127) |
 
+**Approved approximation — additive subscreen overlays (rain, forest canopy, mist).**
+Approved because the exact per-pixel color math puts the whole overworld through
+the software compositor every frame. Spans whose color math is a BG1-only
+additive subscreen over the main screen (`CGADSUB` add mode, BG1 subscreen,
+BG2+OBJ math-enabled, BG1/BG3/BG4 out of the math) now draw natively: the main
+screen is drawn as usual and BG1 is composited with the GE's additive blend
+(`GU_ADD`, 5551 saturation; the half-color variant uses 0.5 blend factors), drawn
+before BG3's high-priority tiles so the HUD stays out of the blend as on the
+SNES. Differences from the reference: brightness is applied per layer instead of
+after the sum, and the fixed color comes from the main layers' CLUT bake. Every
+other color-math shape keeps the exact software compositor.
+
 ## Cache, memory, and submission
 
 - Cache tile graphics by live character address, bit depth, and source version. If atlas entries contain expanded colors, also key them by the relevant palette version and any baked brightness state. Compare the source words and palette entries on first use each frame so direct writes and loads cannot leave the cache stale. Add write-range tracking only if profiling shows that validation is expensive and every relevant writer is covered.

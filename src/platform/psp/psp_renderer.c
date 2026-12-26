@@ -73,6 +73,7 @@ typedef struct PspLineState {
   uint8 mode;
   uint8 forcedBlank;
   uint8 subBackdrop;
+  uint8 subAdditive;
   uint32 windowsel;
   BgLayer bgLayer[4];
   uint8 spriteCount;
@@ -334,7 +335,7 @@ static void PspEnsureBgTilesForRow(Ppu *ppu, const PspLineState *ls, int layer, 
 static void PspEnsureLineAtlas(Ppu *ppu, PspLineState *ls, const PpuSpriteSliver *slivers,
                                int count, int y) {
   for (int sub = 0; sub < 2; sub++) {
-    if (sub && !ls->subBackdrop)
+    if (sub && !ls->subBackdrop && !ls->subAdditive)
       continue;
     for (int layer = 0; layer < 3; layer++) {
       if (!(ls->screenEnabled[sub] & (1 << layer)))
@@ -541,6 +542,18 @@ static uint8 PspClassifyLine(PspLineState *ls) {
       ls->subBackdrop = 1;
       return kLine_NativeFixed;
     }
+    // Additive BG1-only subscreen overlay (rain, forest canopy, mist, ...):
+    // draw the main screen natively and add BG1 over it with the GE's additive
+    // blend. The exact per-pixel color math would force the whole screen
+    // through the software compositor. BG3 is excluded from color math on the
+    // SNES (the HUD layer), so the additive pass is drawn before BG3's
+    // high-priority tiles instead of on top of them.
+    if (!ls->subtractColor && ls->screenEnabled[1] == 0x01 &&
+        (ls->screenEnabled[0] & 0x09) == 0 &&
+        (ls->mathEnabled & 0x17) == 0x12) {
+      ls->subAdditive = 1;
+      return kLine_NativeFixed;
+    }
     // Other rendered-subscreen combinations need per-pixel main/subscreen
     // resolution; keep those spans on the exact reference compositor.
     return kLine_Software;
@@ -653,6 +666,20 @@ static void PspSetOpaqueAtlasState(void) {
   sceGuTexFunc(GU_TFX_REPLACE, GU_TCC_RGBA);
 }
 
+// Additive subscreen overlay (rain/forest/mist): dst + src in the 5551
+// framebuffer (saturating at 5 bits like the SNES), or dst/2 + src/2 for the
+// half-color variant.
+static void PspSetAdditiveAtlasState(bool half) {
+  sceGuEnable(GU_TEXTURE_2D);
+  sceGuEnable(GU_ALPHA_TEST);
+  sceGuEnable(GU_BLEND);
+  sceGuTexFunc(GU_TFX_REPLACE, GU_TCC_RGBA);
+  if (half)
+    sceGuBlendFunc(GU_ADD, GU_FIX, GU_FIX, 0x80808080u, 0x80808080u);
+  else
+    sceGuBlendFunc(GU_ADD, GU_FIX, GU_FIX, 0xffffffffu, 0xffffffffu);
+}
+
 static void PspSetSoftState(void) {
   sceGuEnable(GU_TEXTURE_2D);
   sceGuDisable(GU_ALPHA_TEST);
@@ -716,7 +743,7 @@ static void PspAtlasHashPin(int tex, PspVertex *v, int vertex_count) {
 }
 
 static void PspDrawBgVerts(const PspLineState *ls, int layer, int palette, int y0, int y1,
-                           const PspVertex *verts, int vertex_count, bool subClut) {
+                           const PspVertex *verts, int vertex_count, bool subClut, bool additive) {
   if (vertex_count <= 0)
     return;
   bool pin = PspAtlasHashPinNeeded(kTextureBg);
@@ -724,7 +751,10 @@ static void PspDrawBgVerts(const PspLineState *ls, int layer, int palette, int y
   int bytes = draw_count * (int)sizeof(PspVertex);
   PspMaybeFlush(bytes + 512);
   PspBindTexture(kTextureBg);
-  PspSetOpaqueAtlasState();
+  if (additive)
+    PspSetAdditiveAtlasState(ls->halfColor != 0);
+  else
+    PspSetOpaqueAtlasState();
   int ax = layer == 2 ? s_viewportX + s_extraLeftRight
                       : s_viewportX + (s_extraLeftRight - ls->extraLeftCur);
   int aw = layer == 2 ? 256 : 256 + ls->extraLeftCur + ls->extraRightCur;
@@ -783,13 +813,17 @@ static void PspDrawBgSpanLayer(const PspSpan *sp, int layer, bool prioHigh) {
   }
   for (int palette = 0; palette < 8; palette++) {
     if (counts[palette])
-      PspDrawBgVerts(ls, layer, palette, sp->y0, sp->y1, s_bgVerts[palette], counts[palette], false);
+      PspDrawBgVerts(ls, layer, palette, sp->y0, sp->y1, s_bgVerts[palette], counts[palette], false, false);
   }
 }
 
-static void PspDrawSubBackdropSpan(const PspSpan *sp) {
+// BG1 subscreen span: either the backdrop+subscreen composite (subBackdrop) or
+// the additive overlay (subAdditive).
+static void PspDrawSubOverlaySpan(const PspSpan *sp, bool additive) {
   const PspLineState *ls = sp->state;
-  if (!ls->subBackdrop || !(ls->screenEnabled[1] & 1))
+  if (additive ? !ls->subAdditive : !ls->subBackdrop)
+    return;
+  if (!(ls->screenEnabled[1] & 1))
     return;
   int layer = 0;
   int xMin, xMax;
@@ -828,13 +862,19 @@ static void PspDrawSubBackdropSpan(const PspSpan *sp) {
   }
   for (int palette = 0; palette < 8; palette++) {
     if (counts[palette])
-      PspDrawBgVerts(ls, layer, palette, sp->y0, sp->y1, s_bgVerts[palette], counts[palette], true);
+      PspDrawBgVerts(ls, layer, palette, sp->y0, sp->y1, s_bgVerts[palette], counts[palette],
+                     !additive, additive);
   }
 }
 
 static void PspDrawSubBackdrops(void) {
   for (int i = 0; i < s_spanCount; i++)
-    PspDrawSubBackdropSpan(&s_spans[i]);
+    PspDrawSubOverlaySpan(&s_spans[i], false);
+}
+
+static void PspDrawSubAdditives(void) {
+  for (int i = 0; i < s_spanCount; i++)
+    PspDrawSubOverlaySpan(&s_spans[i], true);
 }
 
 static void PspDrawSpriteVerts(int tex, const PspLineState *ls, const PspVertex *verts,
@@ -932,6 +972,7 @@ static void PspDrawBackdrops(void) {
 static bool PspBgStateEqual(const PspLineState *a, const PspLineState *b) {
   if (a->kind != b->kind ||
       a->subBackdrop != b->subBackdrop ||
+      a->subAdditive != b->subAdditive ||
       a->screenEnabled[0] != b->screenEnabled[0] ||
       a->screenEnabled[1] != b->screenEnabled[1] ||
       a->mathEnabled != b->mathEnabled ||
@@ -1063,7 +1104,13 @@ static void PspDrawNativeFrame(void) {
     case 8: PspDrawBgLayerAllSpans(0, false); break;
     case 11: PspDrawBgLayerAllSpans(1, true); break;
     case 12: PspDrawBgLayerAllSpans(0, true); break;
-    case 15: PspDrawBgLayerAllSpans(2, true); break;
+    case 15:
+      // Additive BG1 subscreen overlay (rain/forest/mist) goes over the main
+      // screen's BG2/OBJ but under BG3's high-priority tiles (the HUD, which
+      // the SNES excludes from color math).
+      PspDrawSubAdditives();
+      PspDrawBgLayerAllSpans(2, true);
+      break;
     }
   }
 }

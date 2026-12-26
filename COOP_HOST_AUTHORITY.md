@@ -424,6 +424,10 @@ up automatically by the wildcard build (`Makefile:2`).
     visible-OAM digest (with a synthetic moving enemy) and the overlay's BG1
     tilemap digest for the rain screen. The Linux `Makefile` now tracks header
     dependencies (`-MMD -MP`), which had been silently leaving stale objects.
+  - **Renderer:** the PSP renderer now draws these overlays natively — an
+    additive BG1-subscreen blend (`GU_ADD`) over the main screen instead of the
+    per-pixel software color-math path — detected from PPU state so rain,
+    forest and mist all take it (see `PSP_TILE_RENDERER_SPEC.md`).
   - **Deferred:** per-frame sprite-CHR updates (`NMI_UpdateObjChar*`, animated
     boss/beam tiles) are not streamed yet; enemy tiles come from the room's
     `InitializeTilesets()`.
