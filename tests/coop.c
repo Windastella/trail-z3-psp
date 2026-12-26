@@ -19,6 +19,11 @@
 static bool guest;
 static unsigned sends;
 
+// Host state frame both peers dump the dungeon background for.
+enum { kDungeonDigestSeq = 60 };
+// Host state frame the host starts walking out (the guest walked before it).
+enum { kHostWalkSeq = 200 };
+
 static void TouchFile(const char *path) {
   if (path != NULL && path[0] != '\0') {
     FILE *f = fopen(path, "wb");
@@ -223,7 +228,7 @@ bool __real_Coop_Frame(uint16 *input);
 bool __wrap_Coop_Frame(uint16 *input) {
   static unsigned tick, arrival, ow_tick;
   static uint16 guest_start_x, guest_start_y;
-  static bool guest_seen, guest_moved;
+  static bool guest_seen, guest_moved, dungeon_digest, host_walk;
   const char *done_host = getenv("ZELDA3_COOP_DONE_HOST");
   const char *done_guest = getenv("ZELDA3_COOP_DONE_GUEST");
 
@@ -244,8 +249,11 @@ bool __wrap_Coop_Frame(uint16 *input) {
   }
 
   SDL_Event quit = {.type = SDL_QUIT};
-  if (tick == 24) {
-    // Both peers have settled in the dungeon: dump the background they render.
+  // Both peers dump the dungeon background for the same host frame: the two
+  // processes run at different speeds, so key the capture on the host's state
+  // sequence instead of local ticks.
+  if (!dungeon_digest && Coop_StateTick() >= kDungeonDigestSeq) {
+    dungeon_digest = true;
     WriteBackgroundDigest(g_zenv.ppu);
     if (guest) {
       // The guest rebuilt the room locally and draws only the two players.
@@ -281,7 +289,13 @@ bool __wrap_Coop_Frame(uint16 *input) {
       return true;
     }
   } else {
-    // The guest walks out of the dungeon; the host's simulation follows.
+    // The guest walked to the dungeon exit before the host moved: its
+    // transition attempts must have been refused, so the party is still here.
+    if (!host_walk && Coop_StateTick() >= kHostWalkSeq) {
+      host_walk = true;
+      assert(coop_guest_transition_rejects > 0);
+      assert(main_module_index == 7 && submodule_index == 0);
+    }
     if (!guest_seen) {
       CoopParty p = Coop_Party();
       if (p.guest_x || p.guest_y) {
@@ -309,12 +323,24 @@ bool __wrap_Coop_Frame(uint16 *input) {
   }
   assert(tick < 900);
 
-  // The guest walks out of the dungeon (left, diagonal, down) into the
-  // overworld so both peers load and render that screen too; on the way it
-  // exercises the host-side guest resolver.
-  unsigned phase = guest ? Coop_StateTick() : tick;
-  uint16 direction = phase < 14 ? 0x40 : phase < 20 ? 0x60 : 0x20;
-  *input = guest ? direction : 0;
+  // Walk out of the dungeon (left, diagonal, down) into the overworld.
+  // Transitions are host-only: first only the guest walks and is held at the
+  // dungeon exit (the host must stay in the room), then only the host walks
+  // and its exit moves the party to the overworld screen.
+  unsigned phase = Coop_StateTick();
+  uint16 direction = 0;
+  if (main_module_index == 7) {
+    if (phase >= kHostWalkSeq) {
+      if (!guest) {
+        unsigned p = phase - kHostWalkSeq;
+        direction = p < 14 ? 0x40 : p < 20 ? 0x60 : 0x20;
+      }
+    } else if (phase >= kDungeonDigestSeq + 4 && guest) {
+      unsigned p = phase - (kDungeonDigestSeq + 4);
+      direction = p < 14 ? 0x40 : p < 20 ? 0x60 : 0x20;
+    }
+  }
+  *input = direction;
   bool ok = __real_Coop_Frame(input);
   tick++;
   return ok;

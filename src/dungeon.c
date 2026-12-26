@@ -6574,6 +6574,11 @@ void Dungeon_TryScreenEdgeTransition() {  // 82885e
   return;
 
 trigger_trans:
+  if (Coop_GuestTransitionsBlocked()) {
+    // Host-only room transitions: the guest stops at the room edge.
+    Link_RejectGuestTransition();
+    return;
+  }
   if (!Link_CheckForEdgeScreenTransition() && main_module_index == 7) {
     Dungeon_HandleEdgeTransitionMovement(dir);
     if (main_module_index == 7)

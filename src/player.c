@@ -1,4 +1,5 @@
 #include "player.h"
+#include "coop.h"
 #include "zelda_rtl.h"
 #include "variables.h"
 #include "tile_detect.h"
@@ -87,6 +88,11 @@ static inline uint8 BitSum4(uint8 t) {
 }
 
 void Dungeon_HandleLayerChange() {  // 81ff05
+  if (Coop_GuestTransitionsBlocked()) {
+    // Host-only layer change: the guest stays in the current room/layer.
+    about_to_jump_off_ledge = 0;
+    return;
+  }
   link_is_on_lower_level_mirror = 1;
   if (kind_of_in_room_staircase == 0)
     BYTE(dungeon_room_index) += 16;
@@ -94,6 +100,15 @@ void Dungeon_HandleLayerChange() {  // 81ff05
     link_is_on_lower_level = 1;
   about_to_jump_off_ledge = 0;
   SetAndSaveVisitedQuadrantFlags();
+}
+
+// Host-authoritative transitions: a transition the guest tried to start is
+// cancelled and the guest player is held at the boundary instead.
+void Link_RejectGuestTransition() {
+  coop_guest_transition_rejects++;
+  link_actual_vel_x = link_actual_vel_y = 0;
+  link_x_coord = link_x_coord_prev;
+  link_y_coord = link_y_coord_prev;
 }
 
 void CacheCameraProperties() {  // 81ff28
@@ -1383,6 +1398,15 @@ void Flag67WithDirections() {  // 8792a0
 }
 
 void LinkState_Pits() {  // 8792d3
+  if (Coop_GuestTransitionsBlocked()) {
+    // Host-only transitions: the guest can't fall into a pit (it changes rooms).
+    byte_7E005C = 9;
+    link_this_controls_sprite_oam = 0;
+    player_near_pit_state = 0;
+    link_player_handler_state = kPlayerState_Ground;
+    Link_RejectGuestTransition();
+    return;
+  }
   link_direction = 0;
   if (fallhole_var1 && ++fallhole_var2 == 0x20) {
     fallhole_var2 = 31;
@@ -3148,16 +3172,21 @@ void LinkState_Hookshotting() {  // 87ab7c
   link_disable_sprite_damage = 0;
 
   if (ancilla_arr1[hei]) {
-    link_is_on_lower_level_mirror ^= 1;
-    dung_cur_floor--;
-    if (kind_of_in_room_staircase == 0) {
-      BYTE(dungeon_room_index2) = dungeon_room_index;
-      BYTE(dungeon_room_index) += 0x10;
+    if (Coop_GuestTransitionsBlocked()) {
+      // Host-only layer change: the hookshot can't move the guest to another layer.
+      Link_RejectGuestTransition();
+    } else {
+      link_is_on_lower_level_mirror ^= 1;
+      dung_cur_floor--;
+      if (kind_of_in_room_staircase == 0) {
+        BYTE(dungeon_room_index2) = dungeon_room_index;
+        BYTE(dungeon_room_index) += 0x10;
+      }
+      if (kind_of_in_room_staircase != 2) {
+        link_is_on_lower_level ^= 1;
+      }
+      Dungeon_FlagRoomData_Quadrants();
     }
-    if (kind_of_in_room_staircase != 2) {
-      link_is_on_lower_level ^= 1;
-    }
-    Dungeon_FlagRoomData_Quadrants();
   }
   Player_TileDetectNearby();
   if (tiledetect_deepwater & 0xf && !link_is_in_deep_water) {
@@ -4185,18 +4214,29 @@ label_3:
   } // endif_15
 
   if ((tiledetect_vertical_ledge & 7) == 7 && RunLedgeHopTimer()) {
-    Link_CancelDash();
-    about_to_jump_off_ledge++;
-    link_disable_sprite_damage = 1;
-    link_auxiliary_state = 2;
-    Ancilla_Sfx2_Near(0x20);
-
-    goto endif_19;
+    if (Coop_GuestTransitionsBlocked()) {
+      // Host-only layer change: the guest stops at the ledge.
+      Link_RejectGuestTransition();
+    } else {
+      Link_CancelDash();
+      about_to_jump_off_ledge++;
+      link_disable_sprite_damage = 1;
+      link_auxiliary_state = 2;
+      Ancilla_Sfx2_Near(0x20);
+      Link_HopInOrOutOfWater_Y();
+    }
   } else if ((tiledetect_deepwater & 7) == 7 && link_is_in_deep_water == 0) {
     // if_20
     Link_CancelDash();
     if (TS_copy == 0) {
-      Dungeon_HandleLayerChange();
+      if (Coop_GuestTransitionsBlocked()) {
+        // Host-only layer change: the guest stops at the deep water.
+        Link_RejectGuestTransition();
+      } else {
+        Dungeon_HandleLayerChange();
+        link_disable_sprite_damage = 1;
+        Link_HopInOrOutOfWater_Y();
+      }
     } else {
       link_is_in_deep_water = 1;
       link_some_direction_bits = link_direction_last;
@@ -4206,10 +4246,9 @@ label_3:
       link_speed_setting = 0;
       Link_ResetSwimmingState();
       Ancilla_Sfx2_Near(0x20);
+      link_disable_sprite_damage = 1;
+      Link_HopInOrOutOfWater_Y();
     }
-endif_19:
-    link_disable_sprite_damage = 1;
-    Link_HopInOrOutOfWater_Y();
   } else {
     // else_20
     if ((tiledetect_normal_tiles & 2) && link_is_in_deep_water != 0) {
@@ -4238,9 +4277,14 @@ endif_19:
       return;
     }
     if (tiledetect_inroom_staircase & 0x77) {
-      submodule_index = tiledetect_inroom_staircase & 0x70 ? 16 : 8;
-      main_module_index = 7;
-      Link_CancelDash();
+      if (Coop_GuestTransitionsBlocked()) {
+        // Host-only transitions: the guest can't take in-room stairs.
+        Link_RejectGuestTransition();
+      } else {
+        submodule_index = tiledetect_inroom_staircase & 0x70 ? 16 : 8;
+        main_module_index = 7;
+        Link_CancelDash();
+      }
     } else if (enhanced_features0 & kFeatures0_TurnWhileDashing) {
       // avoid weirdness in stairs
       Link_CancelDash();
@@ -4857,17 +4901,32 @@ label_3:
   } // endif_15
 
   if ((detection_of_ledge_tiles_horiz_uphoriz & 7) == 7 && RunLedgeHopTimer()) {
-    Link_CancelDash();
-    about_to_jump_off_ledge++;
-    link_auxiliary_state = 2;
-    goto endif_19;
+    if (Coop_GuestTransitionsBlocked()) {
+      // Host-only layer change: the guest stops at the ledge.
+      Link_RejectGuestTransition();
+    } else {
+      Link_CancelDash();
+      about_to_jump_off_ledge++;
+      link_auxiliary_state = 2;
+      link_disable_sprite_damage = 1;
+      Link_HopInOrOutOfWater_X();
+      Ancilla_Sfx2_Near(0x20);
+    }
   } else if ((tiledetect_deepwater & 7) == 7 && link_is_in_deep_water == 0 && link_player_handler_state != 6) {
     // if_20
     link_y_coord = link_y_coord_safe_return_lo | link_y_coord_safe_return_hi << 8;
     link_x_coord = link_x_coord_safe_return_lo | link_x_coord_safe_return_hi << 8;
     Link_CancelDash();
     if (TS_copy == 0) {
-      Dungeon_HandleLayerChange();
+      if (Coop_GuestTransitionsBlocked()) {
+        // Host-only layer change: the guest stops at the deep water.
+        Link_RejectGuestTransition();
+      } else {
+        Dungeon_HandleLayerChange();
+        link_disable_sprite_damage = 1;
+        Link_HopInOrOutOfWater_X();
+        Ancilla_Sfx2_Near(0x20);
+      }
     } else {
       link_is_in_deep_water = 1;
       link_some_direction_bits = link_direction_last;
@@ -4876,11 +4935,10 @@ label_3:
       link_grabbing_wall = 0;
       link_speed_setting = 0;
       Link_ResetSwimmingState();
+      link_disable_sprite_damage = 1;
+      Link_HopInOrOutOfWater_X();
+      Ancilla_Sfx2_Near(0x20);
     }
-endif_19:
-    link_disable_sprite_damage = 1;
-    Link_HopInOrOutOfWater_X();
-    Ancilla_Sfx2_Near(0x20);
   } else {
     // else_20
     if ((tiledetect_normal_tiles & 7) == 7 && link_is_in_deep_water != 0) {
@@ -5336,13 +5394,16 @@ void TileDetect_MainHandler(uint8 item) {  // 87d077
 
     if ((ty < 4 || ty >= 11) && (tx < 4 || tx >= 12) && countdown_for_blink == 0 && link_auxiliary_state == 0) {
       if (player_is_indoors) {
-        Dungeon_FlagRoomData_Quadrants();
-        Ancilla_Sfx2_Near(0x33);
-        link_speed_setting = 0;
-        submodule_index = 21;
-        BYTE(dungeon_room_index_prev) = dungeon_room_index;
-        BYTE(dungeon_room_index) = dung_hdr_travel_destinations[0];
-        HandleLayerOfDestination();
+        if (!Coop_GuestTransitionsBlocked()) {
+          // Host-only layer change: the guest can't cut through to the lower layer.
+          Dungeon_FlagRoomData_Quadrants();
+          Ancilla_Sfx2_Near(0x33);
+          link_speed_setting = 0;
+          submodule_index = 21;
+          BYTE(dungeon_room_index_prev) = dungeon_room_index;
+          BYTE(dungeon_room_index) = dung_hdr_travel_destinations[0];
+          HandleLayerOfDestination();
+        }
       } else if (!link_triggered_by_whirlpool_sprite) {
         DoSwordInteractionWithTiles_Mirror();
       }
@@ -6134,6 +6195,11 @@ void HandleDoorTransitions() {  // 87e901
     link_state_bits = 0;
     link_picking_throw_state = 0;
     link_grabbing_wall = 0;
+    if (Coop_GuestTransitionsBlocked()) {
+      // Host-only room transitions: the guest stops at the doorway.
+      Link_RejectGuestTransition();
+      return;
+    }
     if (sign8(link_x_page_movement_delta))
       Dung_StartInterRoomTrans_Left_Plus();
     else
@@ -6143,6 +6209,11 @@ void HandleDoorTransitions() {  // 87e901
     link_state_bits = 0;
     link_picking_throw_state = 0;
     link_grabbing_wall = 0;
+    if (Coop_GuestTransitionsBlocked()) {
+      // Host-only room transitions: the guest stops at the doorway.
+      Link_RejectGuestTransition();
+      return;
+    }
     if (sign8(link_y_page_movement_delta))
       Dungeon_StartInterRoomTrans_Up();
     else

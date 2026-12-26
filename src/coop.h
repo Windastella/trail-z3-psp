@@ -26,6 +26,12 @@ bool Coop_CanJoin(void);
 void Coop_BeginPlayers(void);
 void Coop_MoveGuest(void);
 bool Coop_IsSimulatingGuest(void);
+// True while the guest player is simulated: the guest cannot start room, layer
+// or module transitions (doors, stairs, ledges, pit falls, screen edges,
+// entrances). Only the host's player moves the party to another room.
+bool Coop_GuestTransitionsBlocked(void);
+// Diagnostics: transitions the guest tried to start (host side).
+extern uint32 coop_guest_transition_rejects;
 void Coop_EndPlayers(void);
 bool Coop_EnterGuest(void);
 void Coop_LeaveGuest(void);

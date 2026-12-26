@@ -431,6 +431,22 @@ up automatically by the wildcard build (`Makefile:2`).
   - **Deferred:** per-frame sprite-CHR updates (`NMI_UpdateObjChar*`, animated
     boss/beam tiles) are not streamed yet; enemy tiles come from the room's
     `InitializeTilesets()`.
+- **Phase 1f — host-only transitions.**
+  - **Done:** only the host's player changes rooms/layers. While the guest is
+    simulated (`Coop_GuestTransitionsBlocked()`), the guest's transition
+    triggers are refused and the guest player is held at the boundary instead
+    (`Link_RejectGuestTransition`): doorway crossings (`HandleDoorTransitions`),
+    in-room stairs, ledge drops and deep-water layer changes
+    (`Dungeon_HandleLayerChange`), pit falls (`LinkState_Pits`), the hookshot
+    layer change and the sword-cut pit, dungeon screen edges
+    (`Dungeon_TryScreenEdgeTransition`), and the overworld entrances, screen
+    transitions and special-overworld exit (`Overworld_UseEntrance`,
+    `OverworldHandleTransitions`, `ScrollAndCheckForSOWExit`). The guest follows
+    the host's transition via the existing arrival path. `tests/coop.c` walks
+    the guest into the dungeon exit first and asserts the host is still in the
+    room (`coop_guest_transition_rejects > 0`), then walks the host out.
+  - **Still guest-initiated (follow the old adopt path):** item warps (magic
+    mirror, flute) and scripted cutscenes.
 - **Phase 1c — overworld background.**
   - **Done:** the guest rebuilds overworld screens locally too
     (`Overworld_LoadGFXAndScreenSize` + tilesets + palettes +

@@ -39,6 +39,7 @@ enum {
 
 
 void Dungeon_HandleLayerChange();
+void Link_RejectGuestTransition();
 void CacheCameraProperties();
 void CheckAbilityToSwim();
 void Link_Main();

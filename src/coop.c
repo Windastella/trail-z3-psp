@@ -64,6 +64,16 @@ bool Coop_IsSimulatingGuest(void) {
   return swapped;
 }
 
+// The guest's registers (and its movement) are live only while the host
+// simulates or poses the guest player. Transitions started there are refused:
+// the guest follows the host's room instead of changing it.
+bool Coop_GuestTransitionsBlocked(void) {
+  return swapped;
+}
+
+// Diagnostics: how many transitions the guest tried to start (tests).
+uint32 coop_guest_transition_rejects;
+
 // Each player has their own camera viewport. The game normally keeps the
 // primary player's viewport in the active registers, so swap it along with the
 // rest of the player state whenever the guest is simulated or rendered.

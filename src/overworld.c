@@ -818,9 +818,16 @@ compare:
         goto after;
     }
   }
+  if (Coop_GuestTransitionsBlocked())
+    return;  // host-only transitions: the guest can't leave the screen
   Overworld_CheckSpecialSwitchArea();
   return;
 after:
+  if (Coop_GuestTransitionsBlocked()) {
+    // Host-only screen transitions: the guest stops at the screen edge.
+    Link_RejectGuestTransition();
+    return;
+  }
   y >>= 1;
   Dungeon_ResetTorchBackgroundAndPlayerInner();
   map16_load_src_off &= kSwitchAreaTab0[y];
@@ -884,6 +891,8 @@ void Overworld_LoadGFXAndScreenSize() {  // 82ab08
 }
 
 void ScrollAndCheckForSOWExit() {  // 82ab7b
+  if (Coop_GuestTransitionsBlocked())
+    return;  // host-only transitions: the guest can't leave the special overworld
   if (BYTE(overworld_screen_trans_dir_bits2))
     OverworldHandleMapScroll();
 
@@ -3236,6 +3245,8 @@ void Overworld_GetPitDestination() {  // 9bb860
 }
 
 void Overworld_UseEntrance() {  // 9bbbf4
+  if (Coop_GuestTransitionsBlocked())
+    return;  // host-only transitions: the guest can't enter doors/stairs/caves
   uint16 xc = link_x_coord >> 3, yc = link_y_coord + 7;
   uint16 pos = ((yc - overworld_offset_base_y) & overworld_offset_mask_y) * 8 +
     ((xc - overworld_offset_base_x) & overworld_offset_mask_x);
