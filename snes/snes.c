@@ -366,7 +366,7 @@ void snes_write(Snes* snes, uint32_t adr, uint8_t val) {
   adr &= 0xffff;
   if(bank == 0x7e || bank == 0x7f) {
     if ((adr & 0xffff) == g_bp_addr && g_bp_addr) {
-      printf("@0x%x: Writing1 0x%X to 0x%x (frame %d) %.2x %.2x %.2x\n", snes->cpu->k * 65536 + snes->cpu->pc, val, adr & 0xffff, snes->ram[0x1a],
+      printf("@0x%x: Writing1 0x%X to 0x%x (frame %d) %.2x %.2x %.2x\n", snes->cpu->k * 65536 + snes->cpu->pc, val, (unsigned)(adr & 0xffff), snes->ram[0x1a],
         snes->ram[snes->cpu->sp+1], snes->ram[snes->cpu->sp+2], snes->ram[snes->cpu->sp+3]);
     }
 
@@ -374,7 +374,7 @@ void snes_write(Snes* snes, uint32_t adr, uint8_t val) {
   } else if(bank < 0x40 || (bank >= 0x80 && bank < 0xc0)) {
     if (adr < 0x2000) {
       if ((adr & 0xffff) == g_bp_addr && g_bp_addr) {
-        printf("@0x%x: Writing2 0x%X to 0x%x (frame %d) %.2x %.2x %.2x\n", snes->cpu->k * 65536 + snes->cpu->pc, val, adr & 0xffff, snes->ram[0x1a],
+        printf("@0x%x: Writing2 0x%X to 0x%x (frame %d) %.2x %.2x %.2x\n", snes->cpu->k * 65536 + snes->cpu->pc, val, (unsigned)(adr & 0xffff), snes->ram[0x1a],
           snes->ram[snes->cpu->sp+1], snes->ram[snes->cpu->sp+2], snes->ram[snes->cpu->sp+3]);
       }
 

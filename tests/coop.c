@@ -50,6 +50,7 @@ ssize_t __wrap_sendto(int fd, const void *buf, size_t len, int flags,
 }
 
 LauncherOutcome __wrap_Launcher_Run(const LauncherConfig *config) {
+  (void)config;
   guest = getenv("GUEST") != NULL;
   return (LauncherOutcome){.start_game = true, .role = guest ? kSessionRole_Guest : kSessionRole_Host};
 }

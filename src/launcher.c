@@ -989,6 +989,7 @@ static int RunDiscovery(LauncherCtx *ctx, InputState *in, uint32 *host_id_out,
       int pitch = 0;
       if (state == kSessionConnect_Results) {
         int host_count = ctx->session->GetHosts(hosts, kSessionMaxHosts);
+        host_count = IntMin(IntMax(host_count, 0), kSessionMaxHosts);
         int rows = host_count + 1;
         if (selected >= rows)
           selected = rows - 1;

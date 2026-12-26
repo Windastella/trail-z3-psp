@@ -253,8 +253,9 @@ uint8 *ApplyBps(const uint8 *src, size_t src_size_in,
   uint32 outputOffset = 0;
   uint32 sourceRelativeOffset = 0;
   uint32 targetRelativeOffset = 0;
-  if (src_size != src_size_in)
+  if (src_size != src_size_in || bps > bps_end || meta_size > (size_t)(bps_end - bps))
     return NULL;
+  bps += meta_size;
   *length_out = dst_size;
   uint8 *dst = malloc(dst_size);
   if (!dst)

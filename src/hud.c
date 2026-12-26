@@ -675,12 +675,12 @@ void Hud_UpdateHud() {  // 8ddfa9
 }
 
 uint8 Hud_LookupInventoryItem(uint8 item) {
-  static const uint8 kHudItemToItemOrg[21] = {
+  static const uint8 kHudItemToItemOrg[25] = {
     0,
     3,  2, 14, 1,  10,  5,
     6, 15, 16, 17,  9,  4,
     8,  7, 12, 11, 18, 13,
-    19, 20,
+    19, 20, 11, 11, 11, 11, // Bottle slots share the bottle inventory item.
   };
 
   static const uint8 kHudItemToItemNew[25] = {
@@ -690,6 +690,8 @@ uint8 Hud_LookupInventoryItem(uint8 item) {
     8,  7, 12, 21, 18, 13, // 8 is ocarina / shovel combined. moved shovel to 21.
     19, 20,11, 11, 11, 11, // 11 means bottle
   };
+  if (item >= countof(kHudItemToItemNew))
+    return 0;
   return kNewStyleInventory ? kHudItemToItemNew[item] : kHudItemToItemOrg[item];
 }
 
