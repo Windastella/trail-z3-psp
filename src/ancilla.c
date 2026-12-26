@@ -1,4 +1,5 @@
 #include "ancilla.h"
+#include "snes/ppu.h"
 #include "variables.h"
 #include "sprite.h"
 #include "hud.h"
@@ -935,7 +936,8 @@ bool Ancilla_CheckTileCollisionOneFloor(int k) {  // 888a03
 
 bool Ancilla_CheckTileCollision_targeted(int k, uint16 x, uint16 y) {  // 888a26
   int xt = enhanced_features0 & kFeatures0_ExtendScreen64 ? kExtendScreenSide : 0;
-  if ((uint16)(y - BG2VOFS_copy2) >= 224 || (uint16)(x - BG2HOFS_copy2 + xt) >= 256 + xt * 2)
+  int vh = PpuRenderHeight(g_zenv.ppu->renderFlags);
+  if ((uint16)(y - BG2VOFS_copy2) >= vh || (uint16)(x - BG2HOFS_copy2 + xt) >= 256 + xt * 2)
     return 0;
   uint8 tile_attr;
   if (!player_is_indoors) {
@@ -1008,7 +1010,8 @@ bool Ancilla_CheckTileCollision_Class2_Inner(int k) {  // 888c43
   uint16 y = Ancilla_GetY(k) + kAncilla_CheckTileColl_Y[ancilla_dir[k]];
 
   int xt = enhanced_features0 & kFeatures0_ExtendScreen64 ? kExtendScreenSide : 0;
-  if ((uint16)(y - BG2VOFS_copy2) >= 224 || (uint16)(x - BG2HOFS_copy2 + xt) >= 256 + xt * 2)
+  int vh = PpuRenderHeight(g_zenv.ppu->renderFlags);
+  if ((uint16)(y - BG2VOFS_copy2) >= vh || (uint16)(x - BG2HOFS_copy2 + xt) >= 256 + xt * 2)
     return false;
   uint8 tile_attr;
   if (!player_is_indoors) {
@@ -2091,16 +2094,17 @@ void IceShotSpread_Draw(int k) {  // 88a571
   Ancilla_AllocateOamFromRegion_A_or_D_or_F(k, ancilla_numspr[k]);
   OamEnt *oam = GetOamCurPtr();
   int j = ancilla_item_to_link[k] * 4;
+  int xt = enhanced_features0 & kFeatures0_ExtendScreen64 ? kExtendScreenSide : 0;
+  int vh = PpuRenderHeight(g_zenv.ppu->renderFlags);
   for (int i = 0; i != 4; i++, j++) {
     uint16 y = info.y + (int8)kIceShotSpread_XY[j * 2 + 0];
     uint16 x = info.x + (int8)kIceShotSpread_XY[j * 2 + 1];
     uint8 yv = 0xf0;
     uint8 ext = 0;
-    int xt = enhanced_features0 & kFeatures0_ExtendScreen64 ? kExtendScreenSide : 0;
     if ((uint16)(x + xt) < 256 + xt * 2 && y < 256) {
       oam->x = x;
       ext = (uint8)(x >> 8 & 1);
-      if (y < 224)
+      if (y < vh && y < 0xf0)
         yv = y;
     }
     oam->y = yv;
