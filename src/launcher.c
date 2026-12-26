@@ -3,6 +3,7 @@
 #include "config.h"
 #include "asset_file.h"
 #include "launcher_font.h"
+#include "launcher_wordmark.h"
 
 #include <SDL.h>
 #include <stdio.h>
@@ -771,13 +772,20 @@ static int ScreenMain(LauncherCtx *ctx, InputState *in) {
     int pitch = 0;
     if (FrameBegin(ctx, &px, &pitch)) {
       static const char kSubtitle[] = "Two-player Reimplementation with an Ad Hoc Input Link";
-      if (TextWidth(kSubtitle, 1) <= ctx->w - 12) {
-        DrawHeader(ctx, px, pitch, "TRAIL", kSubtitle);
-      } else {
-        DrawHeader(ctx, px, pitch, "TRAIL", NULL);
-        DrawTextCentered(ctx, px, pitch, 26, "Two-player Reimplementation", kColDim, 1);
-        DrawTextCentered(ctx, px, pitch, 35, "with an Ad Hoc Input Link", kColDim, 1);
+      int logo_x = (ctx->w - kWordmarkWidth) / 2;
+      for (int y = 0; y < kWordmarkHeight; y++) {
+        for (int x = 0; x < kWordmarkWidth; x++) {
+          uint8 color = kWordmarkPixels[y * kWordmarkWidth + x];
+          PutPixel(ctx, px, pitch, logo_x + x, 4 + y, kWordmarkColors[color]);
+        }
       }
+      if (TextWidth(kSubtitle, 1) <= ctx->w - 12) {
+        DrawTextCentered(ctx, px, pitch, 38, kSubtitle, kColDim, 1);
+      } else {
+        DrawTextCentered(ctx, px, pitch, 34, "Two-player Reimplementation", kColDim, 1);
+        DrawTextCentered(ctx, px, pitch, 44, "with an Ad Hoc Input Link", kColDim, 1);
+      }
+      DrawHLine(ctx, px, pitch, 8, 56, ctx->w - 16, kColLine);
       MenuEntry entries[5];
       memset(entries, 0, sizeof(entries));
       for (int i = 0; i < 5; i++)
