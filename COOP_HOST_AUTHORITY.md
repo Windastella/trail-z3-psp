@@ -146,7 +146,7 @@ i16 bg1h, bg1v, bg2h, bg2v            // camera scroll
 u8  extra_left, extra_right, extra_bottom
 CoopLinkPose host, guest              // 12 OAM entries + Link gfx selector
 u8  music, sfx_ambient, sfx1, sfx2    // audio commands the host NMI consumed
-u8  dyn_flags[8]                      // reserved: doors/torches/water/layer fx
+u8  tile_patch_count; (u16 addr, u16 value)[24]  // dynamic background patches
 u8  has_room_ctx; CoopRoomCtx room_ctx // only when the room changed
 ```
 
@@ -390,10 +390,18 @@ up automatically by the wildcard build (`Makefile:2`).
     room — plus room load, guest sprite, host-resolved guest movement, snapshot
     retransmit and SRAM isolation.
   - **Not yet (next phases):** overworld/dark-world background (module 9/11) —
-    done, see Phase 1c — dynamic background flags (`dyn_flags`: doors,
-    torches, water, layer effects — the field exists, currently zero), special
-    rooms/cutscenes, HUD rendering on the guest, and the host-side markers on
-    the guest.
+    done, see Phase 1c — dynamic background patches — done, see Phase 1d —
+    special rooms/cutscenes, HUD rendering on the guest, and the host-side
+    markers on the guest.
+- **Phase 1d — dynamic background patches.**
+  - **Done:** the host keeps a mirror of the background the guest built when
+    the room changed (`ppu->vram[0..0x2000)` for dungeons, `dung_bg2[0..0x1000)`
+    for the overworld) and streams up to 24 words per frame that differ from it
+    (`CoopPos.tile_patch_*`): doors, torches, water, pushed blocks, overlays.
+    The patches are absolute (against the room-entry background), so a dropped
+    frame is repaired by the next one — no acks, no resync. On the overworld the
+    guest patches `dung_bg2` before rebuilding the visible ring. `tests/coop.c`
+    flips a tile on the host mid-session and checks the guest's digest matches.
 - **Phase 1c — overworld background.**
   - **Done:** the guest rebuilds overworld screens locally too
     (`Overworld_LoadGFXAndScreenSize` + tilesets + palettes +

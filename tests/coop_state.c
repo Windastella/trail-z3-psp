@@ -60,13 +60,12 @@ int main(void) {
   a.sfx_ambient = 1;
   a.sfx1 = 2;
   a.sfx2 = 3;
-  for (int i = 0; i < 8; i++)
-    a.dyn_flags[i] = (uint8)(i * 3);
+  a.tile_patch_count = 0;
 
-  // Without a room context: the per-frame packet must stay small.
+  // Without a room context or patches: the per-frame packet must stay small.
   a.has_room_ctx = 0;
   int n = CoopPos_Encode(&a, buf, (int)sizeof(buf));
-  assert(n > 0 && n < 220);  // ~200 B vs 708 B for the old render-state frame
+  assert(n > 0 && n < 220);  // ~190 B vs 708 B for the old render-state frame
   memset(&b, 0, sizeof(b));
   assert(CoopPos_Decode(buf, n, &b) == n);
   assert(memcmp(&a, &b, sizeof(a)) == 0);
@@ -97,8 +96,22 @@ int main(void) {
   assert(CoopPos_Decode(buf, n2, &b) == n2);
   assert(memcmp(&a, &b, sizeof(a)) == 0);
 
+  // Dynamic background patches (doors/torches/water/blocks).
+  a.has_room_ctx = 0;
+  memset(&a.room_ctx, 0, sizeof(a.room_ctx));
+  a.tile_patch_count = 2;
+  a.tile_patch_addr[0] = 0x123;
+  a.tile_patch_value[0] = 0xda4;
+  a.tile_patch_addr[1] = 0x124;
+  a.tile_patch_value[1] = 0xda6;
+  int n3 = CoopPos_Encode(&a, buf, (int)sizeof(buf));
+  assert(n3 == n + 8);  // 2 patches (patch_count is part of the base)
+  memset(&b, 0, sizeof(b));
+  assert(CoopPos_Decode(buf, n3, &b) == n3);
+  assert(memcmp(&a, &b, sizeof(a)) == 0);
+
   // Truncated streams and too-small buffers are rejected.
-  assert(CoopPos_Decode(buf, n2 - 1, &b) == -1);
+  assert(CoopPos_Decode(buf, n3 - 1, &b) == -1);
   assert(CoopPos_Decode(buf, 3, &b) == -1);
   assert(CoopPos_Encode(&a, buf, 16) == -1);
 

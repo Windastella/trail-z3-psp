@@ -161,7 +161,12 @@ int CoopPos_Encode(const CoopPos *in, uint8 *out, int cap) {
   W8(&w, in->sfx_ambient);
   W8(&w, in->sfx1);
   W8(&w, in->sfx2);
-  WBytes(&w, in->dyn_flags, sizeof(in->dyn_flags));
+  uint8 np = in->tile_patch_count > kCoop_MaxTilePatches ? kCoop_MaxTilePatches : in->tile_patch_count;
+  W8(&w, np);
+  for (int i = 0; i < np; i++) {
+    W16(&w, in->tile_patch_addr[i]);
+    W16(&w, in->tile_patch_value[i]);
+  }
   W8(&w, in->has_room_ctx);
   if (in->has_room_ctx)
     WriteRoomCtx(&w, &in->room_ctx);
@@ -199,7 +204,13 @@ int CoopPos_Decode(const uint8 *in, int len, CoopPos *out) {
   ok &= R8(&r, &out->sfx_ambient);
   ok &= R8(&r, &out->sfx1);
   ok &= R8(&r, &out->sfx2);
-  ok &= RBytes(&r, out->dyn_flags, sizeof(out->dyn_flags));
+  ok &= R8(&r, &out->tile_patch_count);
+  if (out->tile_patch_count > kCoop_MaxTilePatches)
+    return -1;
+  for (int i = 0; i < out->tile_patch_count && ok; i++) {
+    ok &= R16(&r, &out->tile_patch_addr[i]);
+    ok &= R16(&r, &out->tile_patch_value[i]);
+  }
   ok &= R8(&r, &out->has_room_ctx);
   if (!ok)
     return -1;

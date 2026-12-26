@@ -275,6 +275,17 @@ void CoopRender_ApplyPos(const CoopPos *p) {
   HDMAEN_copy = 0;
   irq_flag = 0;
 
+  // Dynamic background patches: words that differ from what we built when the
+  // room changed (doors, torches, water, pushed blocks, event overlays).
+  int np = p->tile_patch_count > kCoop_MaxTilePatches ? kCoop_MaxTilePatches : p->tile_patch_count;
+  for (int i = 0; i < np; i++) {
+    uint16 a = p->tile_patch_addr[i];
+    if (s_loaded_module == 7 && a < 0x2000)
+      ppu->vram[a] = p->tile_patch_value[i];
+    else if (s_loaded_module == 9 && a < 0x1000)
+      dung_bg2[a] = p->tile_patch_value[i];
+  }
+
   // The overworld's BG2 ring is rebuilt from the screen's map16 data for the
   // streamed camera (the host streams columns into it as it scrolls).
   if (s_loaded_module == 9 && (p->module == 9 || p->module == 11))

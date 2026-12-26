@@ -227,6 +227,11 @@ bool __wrap_Coop_Frame(uint16 *input) {
       assert(g_zenv.ppu->player2Count > 0);
     }
   }
+  if (!guest && tick == 6) {
+    // Dynamic background change on the host (like a door/torch tile): it must
+    // be streamed as a patch and applied by the guest before the digest below.
+    g_zenv.ppu->vram[0x1234 / 2] ^= 0x0001;
+  }
   if (guest) {
     // Once the guest has loaded the overworld screen, let it settle and dump
     // its overworld background too.

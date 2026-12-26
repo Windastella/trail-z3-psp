@@ -678,6 +678,55 @@ static void CaptureGuestPose(CoopLinkPose *p) {
   CaptureGuestPoseInputs(p);
 }
 
+// Host: mirror of the background the guest built when the room changed. Each
+// frame we send the words that differ from it (doors, torches, water, pushed
+// blocks, event overlays), so the guest stays in sync without any cumulative
+// state: a dropped frame is repaired by the next one.
+static uint16 s_bg_mirror[0x2000];
+static int s_bg_mirror_room = -1;
+static uint8 s_bg_mirror_module;
+static uint16 s_bg_mirror_scan;
+
+static void CaptureBackgroundPatches(CoopPos *out) {
+  Ppu *ppu = g_zenv.ppu;
+  out->tile_patch_count = 0;
+  const uint16 *cur = NULL;
+  int nwords = 0;
+  if (out->module == 7) {
+    cur = ppu->vram;
+    nwords = 0x2000;              // BG1 + BG2 tilemaps
+  } else if (out->module == 9 || out->module == 11) {
+    cur = dung_bg2;
+    nwords = 0x1000;              // overworld map16 grid
+  }
+  if (out->room != s_bg_mirror_room || out->module != s_bg_mirror_module) {
+    // The guest rebuilt this room locally: adopt the current background as
+    // the baseline (the room context goes out on the same frame).
+    s_bg_mirror_room = out->room;
+    s_bg_mirror_module = out->module;
+    s_bg_mirror_scan = 0;
+    if (cur)
+      memcpy(s_bg_mirror, cur, (size_t)nwords * 2);
+    return;
+  }
+  if (cur == NULL)
+    return;
+  int count = 0;
+  int start = s_bg_mirror_scan % nwords;
+  for (int k = 0; k < nwords && count < kCoop_MaxTilePatches; k++) {
+    int i = start + k;
+    if (i >= nwords)
+      i -= nwords;
+    if (cur[i] != s_bg_mirror[i]) {
+      out->tile_patch_addr[count] = (uint16)i;
+      out->tile_patch_value[count] = cur[i];
+      count++;
+      s_bg_mirror_scan = (uint16)(i + 1);
+    }
+  }
+  out->tile_patch_count = (uint8)count;
+}
+
 void Coop_CapturePos(CoopPos *out) {
   Ppu *ppu = g_zenv.ppu;
   out->module = main_module_index;
@@ -714,7 +763,7 @@ void Coop_CapturePos(CoopPos *out) {
   out->sfx_ambient = coop_audio_ambient;
   out->sfx1 = coop_audio_sfx1;
   out->sfx2 = coop_audio_sfx2;
-  memset(out->dyn_flags, 0, sizeof(out->dyn_flags));
+  CaptureBackgroundPatches(out);
   out->has_room_ctx = 0;
 }
 

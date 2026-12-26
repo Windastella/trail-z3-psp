@@ -19,6 +19,7 @@
 enum {
   kCoop_MaxLinkSprites = 12,
   kCoop_MaxRoomPatches = 48,
+  kCoop_MaxTilePatches = 24,
   kCoop_MaxPayload = 1024,   // must fit one GamePacket data area
 };
 
@@ -77,8 +78,13 @@ typedef struct CoopPos {
   CoopLinkPose host, guest;
   // Audio commands the host NMI consumed this frame.
   uint8 music, sfx_ambient, sfx1, sfx2;
-  // Dynamic background flags (doors/torches/water/layer effects).
-  uint8 dyn_flags[8];
+  // Dynamic background patches: words of the room's loaded background that
+  // differ from what the guest built when the room changed (dungeon BG tilemaps
+  // / overworld map16: doors, torches, water, blocks, event overlays). Sent
+  // while they differ, so a dropped frame is repaired by the next one.
+  uint8 tile_patch_count;
+  uint16 tile_patch_addr[kCoop_MaxTilePatches];
+  uint16 tile_patch_value[kCoop_MaxTilePatches];
   // Set when the room at `room` has not been sent before.
   uint8 has_room_ctx;
   CoopRoomCtx room_ctx;
