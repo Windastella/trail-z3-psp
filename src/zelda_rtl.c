@@ -917,3 +917,37 @@ void ZeldaWriteSram() {
     fprintf(stderr, "Unable to write saves/sram.dat\n");
   }
 }
+
+enum {
+  kSnapshotMagic = 0x5a33534e,
+  kSnapshotVersion = 1,
+};
+
+typedef struct SnapshotHeader {
+  uint32 magic, version, features, state_size;
+} SnapshotHeader;
+
+void ZeldaSaveSnapshot(ByteArray *out) {
+  out->size = 0;
+  SnapshotHeader hdr = { kSnapshotMagic, kSnapshotVersion, g_wanted_zelda_features, 0 };
+  ByteArray_AppendData(out, (const uint8 *)&hdr, sizeof(hdr));
+  SaveSnesState(&saveFunc, out);
+  hdr.state_size = (uint32)(out->size - sizeof(hdr));
+  memcpy(out->data, &hdr, sizeof(hdr));
+}
+
+bool ZeldaLoadSnapshot(const uint8 *data, size_t size) {
+  if (data == NULL || size < sizeof(SnapshotHeader))
+    return false;
+  SnapshotHeader hdr;
+  memcpy(&hdr, data, sizeof(hdr));
+  if (hdr.magic != kSnapshotMagic || hdr.version != kSnapshotVersion ||
+      hdr.state_size != size - sizeof(hdr))
+    return false;
+  LoadFuncState state = { (uint8 *)data + sizeof(hdr), (uint8 *)data + size };
+  LoadSnesState(&loadFunc, &state);
+  if (state.p != state.pend)
+    return false;
+  g_wanted_zelda_features = hdr.features;
+  return true;
+}

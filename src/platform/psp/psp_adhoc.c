@@ -583,7 +583,7 @@ void Adhoc_SendGame(const void *data, int size) {
   sceNetAdhocPdpSend(s_game_pdp, s_remote_mac, kAdhocPort + 1, (void *)data, size, 0, 1);
 }
 
-int Adhoc_ReceiveGame(void *data, int capacity) {
+static int Adhoc_ReceiveGameInternal(void *data, int capacity, unsigned int timeout_us) {
   // A lost lobby ACK must not strand the host in the start screen.
   if (s_role == kSessionRole_Guest && !s_game_started) {
     DrainPackets();
@@ -592,12 +592,22 @@ int Adhoc_ReceiveGame(void *data, int capacity) {
       PspGuestAckStart();
     }
   }
+  if (s_game_pdp < 0)
+    return 0;
   unsigned char mac[6];
   unsigned short port;
   unsigned int len = capacity;
   // Wake as soon as a packet arrives, with a bounded wait for retries and events.
-  int r = sceNetAdhocPdpRecv(s_game_pdp, mac, &port, data, &len, 2000, 0);
+  int r = sceNetAdhocPdpRecv(s_game_pdp, mac, &port, data, &len, timeout_us, 0);
   return r >= 0 && port == kAdhocPort + 1 && !memcmp(mac, s_remote_mac, 6) ? (int)len : 0;
+}
+
+int Adhoc_ReceiveGame(void *data, int capacity) {
+  return Adhoc_ReceiveGameInternal(data, capacity, 2000);
+}
+
+int Adhoc_ReceiveGameTimeout(void *data, int capacity, int timeout_us) {
+  return Adhoc_ReceiveGameInternal(data, capacity, (unsigned int)timeout_us);
 }
 
 static const SessionProvider kPspProvider = {

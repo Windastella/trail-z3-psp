@@ -139,6 +139,41 @@ void Coop_ResetPlayers(void) {
   Viewport_Select(kViewport_Main);
 }
 
+static bool Playing(void);
+static Loadout Items(void);
+static void Equip(Loadout s);
+
+// Return to solo play when Player 2 leaves or the synchronized exchange fails.
+void Coop_DisconnectGuest(void) {
+  if (swapped)
+    Coop_LeaveGuest();
+  if (guest_menu) {
+    // The guest may have opened the shared inventory with their own loadout.
+    // Return the menu and loadout to the host before continuing solo.
+    memcpy(g_ram + 0xf0, host_pad, sizeof(host_pad));
+    Equip(host_items);
+    guest_menu = false;
+    Hud_Rebuild();
+    flag_update_hud_in_nmi = 1;
+  }
+  Coop_ResetPlayers();
+  coop_guest_active = false;
+  if (g_zenv.ppu)
+    g_zenv.ppu->player2Count = 0;
+}
+
+// A safe point is an ordinary controllable gameplay frame, not a menu,
+// cutscene, room transition, or scripted entrance.
+bool Coop_CanJoin(void) {
+  if (!Playing() || flag_is_link_immobilized || flag_custom_spell_anim_active ||
+      flag_block_link_menu || trigger_special_entrance)
+    return false;
+  if (link_player_handler_state == kPlayerState_AsleepInBed ||
+      link_player_handler_state == kPlayerState_HoldUpItem)
+    return false;
+  return true;
+}
+
 static void PlayerRegisters(PlayerState *p, bool load) {
 #define FIELD(field, reg) do { if (load) memcpy(&(reg), &p->field, sizeof(p->field)); \
                               else memcpy(&p->field, &(reg), sizeof(p->field)); } while (0)
@@ -234,6 +269,10 @@ void Coop_BeginPlayers(void) {
   Viewport_Select(kViewport_Main);
   active = moved = false;
   g_zenv.ppu->player2Count = 0;
+  if (!coop_guest_active) {
+    joined = false;
+    return;
+  }
   if (guest_menu) {
     memcpy(host_pad, g_ram + 0xf0, sizeof(host_pad));
     memcpy(g_ram + 0xf0, guest_pad, sizeof(guest_pad));
@@ -278,6 +317,10 @@ void Coop_BeginPlayers(void) {
 }
 
 void Coop_MoveGuest(void) {
+  if (!coop_guest_active) {
+    Viewport_Select(kViewport_Main);
+    return;
+  }
   // Host control and edge checks run first. Once an exit has fired, no other
   // control handler can choose another exit during the same simulation tick.
   if (!active || moved || Room() != start_room || main_module_index != start_module ||
@@ -386,6 +429,10 @@ static void PrepareGuestSprites(void) {
 }
 
 void Coop_EndPlayers(void) {
+  if (!coop_guest_active) {
+    g_zenv.ppu->player2Count = 0;
+    return;
+  }
   if (guest_menu) {
     memcpy(g_ram + 0xf0, host_pad, sizeof(host_pad));
     if (main_module_index != 14) {

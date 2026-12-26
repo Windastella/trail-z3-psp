@@ -22,7 +22,7 @@ make -j"$(nproc)"
 
 The default build extracts assets only when `zelda3_assets.dat` is missing. Normal play uses the extracted file.
 
-When started, the launcher checks for `zelda3_assets.dat` first. If it is missing and `roms/zelda3.sfc` (or `zelda3.sfc`) is present, the launcher runs `assets/restool.py` with `--output` to write a temporary file, validates it, and renames it into place. The launcher also provides Single Player, Host Game, Join Game, and Options; on Linux, Host/Join use a simulated peer so the lobby UI can be exercised without PSP hardware (set `ZELDA3_SIM_NO_HOSTS=1` to test the empty scan state). The Options screen toggles the in-game FPS counter (also `DisplayPerf` in `zelda3.ini`) and the window-title FPS counter (`DisplayPerfInTitle`).
+When started, the launcher checks for `zelda3_assets.dat` first. If it is missing and `roms/zelda3.sfc` (or `zelda3.sfc`) is present, the launcher runs `assets/restool.py` with `--output` to write a temporary file, validates it, and renames it into place. The launcher also provides Single Player, Host Game, Join Game, and Options; on Linux, Host Game starts immediately with the local second keyboard and Join Game uses a simulated peer so the lobby UI can be exercised without PSP hardware (set `ZELDA3_SIM_NO_HOSTS=1` to test the empty scan state). The Options screen toggles the in-game FPS counter (also `DisplayPerf` in `zelda3.ini`) and the window-title FPS counter (`DisplayPerfInTitle`).
 
 ## Development
 
@@ -111,7 +111,7 @@ The gamepad bindings can be changed with the `[GamepadMap]` section of `zelda3.i
 
 ## Testing co-op on Linux
 
-Run `tests/coop.sh` from the repository root with `zelda3_assets.dat` available. It starts two headless Linux processes using the gameplay packet protocol over loopback. The test uses temporary save directories and a Chapter 1 replay. It checks host SRAM transfer, guest save isolation, independent controls and item selection, packet retries, guest-led travel, and movement after arrival.
+Run `tests/coop.sh` from the repository root with `zelda3_assets.dat` available. It starts two headless Linux processes using the gameplay packet protocol over loopback. The test uses temporary save directories and a Chapter 1 replay. It checks host live snapshot transfer (including SRAM), guest save isolation, independent controls and item selection, packet retries, guest-led travel, and movement after arrival.
 
 The normal Linux lobby uses a simulated peer. Choose **Host Game** to try both players on one keyboard. Player one uses the configured controls. Player two uses keypad 8/2/4/6 for movement, J/K for B/Y, L/O for A/X, U/I for Select/Start, and Q/E for the shoulders.
 

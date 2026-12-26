@@ -3,6 +3,7 @@
 
 extern SessionRole coop_role;
 extern bool coop_music_playing;
+extern bool coop_guest_active;
 extern uint16 coop_guest_input;
 
 typedef struct CoopParty {
@@ -17,6 +18,8 @@ bool Coop_Frame(uint16 *input);
 void Coop_Stop(void);
 void Coop_LatchInput(void);
 void Coop_ResetPlayers(void);
+void Coop_DisconnectGuest(void);
+bool Coop_CanJoin(void);
 void Coop_BeginPlayers(void);
 void Coop_MoveGuest(void);
 void Coop_EndPlayers(void);
@@ -37,4 +40,5 @@ uint32 Adhoc_GameId(void);
 void Adhoc_ConfirmGameStarted(void);
 void Adhoc_SendGame(const void *data, int size);
 int Adhoc_ReceiveGame(void *data, int capacity);
+int Adhoc_ReceiveGameTimeout(void *data, int capacity, int timeout_us);
 #endif

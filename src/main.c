@@ -477,283 +477,336 @@ int main(int argc, char** argv) {
   launcher_config.options.show_fps_title = g_config.display_perf_title;
   launcher_config.options.weather_effects = g_config.weather_effects;
   launcher_config.options.tile_renderer = g_config.tile_renderer;
-  PspPlatform_Log("Opening launcher");
-  LauncherOutcome launched = Launcher_Run(&launcher_config);
-  PspPlatform_Log("Launcher: %s", !launched.start_game ? "Quit" :
-                  launched.role == kSessionRole_Host ? "Host" :
-                  launched.role == kSessionRole_Guest ? "Guest" : "Single Player");
-  g_display_perf = launched.options.show_fps;
-  g_config.display_perf = launched.options.show_fps;
-  g_config.display_perf_title = launched.options.show_fps_title;
-  g_config.weather_effects = launched.options.weather_effects;
-  g_config.tile_renderer = launched.options.tile_renderer;
-  if (!launched.start_game) {
-    g_renderer_funcs.Destroy();
-    SDL_DestroyWindow(window);
-    SDL_Quit();
-    return 0;
-  }
-  if (launched.role != kSessionRole_None) {
-    g_config.autosave = false;
-    g_config.enable_msu = false;
-    g_config.language = NULL;
+
+  const bool original_autosave = g_config.autosave;
+  const bool original_enable_msu = g_config.enable_msu;
+  const char *original_language = g_config.language;
+  bool engine_initialized = false;
 #ifdef PSP
-    // Keep the SNES scanline sprite limits (see the PSP config override above).
-    g_ppu_render_flags = kPpuRenderFlags_NewRenderer |
-                         (g_config.extend_y ? kPpuRenderFlags_Height240 : 0);
-#else
-    g_ppu_render_flags = kPpuRenderFlags_NewRenderer | kPpuRenderFlags_NoSpriteLimits |
-                         (g_config.extend_y ? kPpuRenderFlags_Height240 : 0);
+  bool using_psp_renderer = false;
 #endif
-    fprintf(stderr, "Starting game as %s with %s\n",
-            launched.role == kSessionRole_Host ? "host" : "guest",
-            launched.peer_name[0] ? launched.peer_name : "peer");
-  }
-
-  PspPlatform_Log("Loading assets");
-  LoadAssets();
-  PspPlatform_Log("Loading player graphics");
-  LoadLinkGraphics();
-  PspPlatform_Log("Initializing game engine");
-  ZeldaInitialize();
-  g_zenv.ppu->extraLeftRight = UintMin(g_config.extended_aspect_ratio, kPpuExtraLeftRight);
-  PspPlatform_Log("Setting up music and language");
-  ZeldaEnableMsu(g_config.enable_msu);
-  ZeldaSetLanguage(g_config.language);
-
   SDL_AudioDeviceID device = 0;
   SDL_AudioSpec want = { 0 }, have;
-  PspPlatform_Log("Creating audio mutex");
-  g_audio_mutex = SDL_CreateMutex();
-  if (!g_audio_mutex) Die("No mutex");
 
-  if (g_config.enable_audio) {
-    want.freq = g_config.audio_freq;
-    want.format = AUDIO_S16;
-    want.channels = g_config.audio_channels;
-    want.samples = g_config.audio_samples;
-    want.callback = &AudioCallback;
-    PspPlatform_Log("Opening audio device");
-    device = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
-    if (device == 0) {
-      PspPlatform_Log("Failed to open audio device: %s", SDL_GetError());
-      printf("Failed to open audio device: %s\n", SDL_GetError());
-      return 1;
-    }
-    PspPlatform_Log("Audio ready: %d Hz, %u channels, %u samples", have.freq, have.channels, have.samples);
-    g_audio_channels = have.channels;
-    g_frames_per_block = (534 * have.freq) / 32000;
-    g_audiobuffer = malloc(g_frames_per_block * have.channels * sizeof(int16));
-  }
-
-  if (argc >= 1 && !g_run_without_emu)
-    LoadRom(argv[0]);
-
-  PspPlatform_Log("Preparing saves");
-  struct stat save_dir;
-  if (stat("saves", &save_dir) != 0)
-    mkdir("saves", 0755);
-
-  if (launched.role != kSessionRole_Guest)
-    ZeldaReadSram();
-  PspPlatform_Log("Starting session");
-  if (!Coop_Start(launched.role)) {
-    Coop_Stop();
-    Die("Co-op startup failed. Check both devices and reconnect.");
-  }
-
-  bool running = true;
-  SDL_Event event;
-  uint32 lastTick = SDL_GetTicks();
-  uint32 curTick = 0;
-  uint32 frameCtr = 0;
-#ifdef PSP
-  uint32 coop_frames = 0, coop_net_ms = 0, coop_sim_ms = 0, coop_draw_ms = 0;
-  uint32 coop_max_net_ms = 0;
-#endif
-  bool audiopaused = true;
-
-  if (g_config.autosave)
-    HandleCommand(kKeys_Load + 0, true);
-
-#ifdef PSP
-  if (g_config.tile_renderer == kTileRenderer_Sdl) {
-    PspPlatform_Log("Using SDL tile renderer");
-  } else {
-    // The launcher uses SDL. Release its GU resources before taking over the display.
-    g_renderer_funcs.Destroy();
-    g_renderer_funcs = kPspRendererFuncs;
-    g_renderer_funcs.Initialize(window);
-    PspPlatform_Log("Using PSP GU tile renderer");
-  }
-#endif
-  PspPlatform_Log("Entering game loop");
-  while(running) {
-    while(SDL_PollEvent(&event)) {
-      switch(event.type) {
-      case SDL_CONTROLLERDEVICEADDED:
-        OpenOneGamepad(event.cdevice.which);
-        break;
-      case SDL_CONTROLLERAXISMOTION:
-        HandleGamepadAxisInput(event.caxis.which, event.caxis.axis, event.caxis.value);
-        break;
-      case SDL_CONTROLLERBUTTONDOWN:
-      case SDL_CONTROLLERBUTTONUP: {
-        int b = RemapSdlButton(event.cbutton.button);
-        if (b >= 0)
-          HandleGamepadInput(b, event.type == SDL_CONTROLLERBUTTONDOWN);
-        break;
-      }
-      case SDL_MOUSEWHEEL:
-        if (SDL_GetModState() & KMOD_CTRL && event.wheel.y != 0)
-          ChangeWindowScale(event.wheel.y > 0 ? 1 : -1);
-        break;
-      case SDL_MOUSEBUTTONDOWN:
-        if (event.button.button == SDL_BUTTON_LEFT && event.button.state == SDL_PRESSED && event.button.clicks == 2) {
-          if ((g_win_flags & SDL_WINDOW_FULLSCREEN_DESKTOP) == 0 && (g_win_flags & SDL_WINDOW_FULLSCREEN) == 0 && SDL_GetModState() & KMOD_SHIFT) {
-            g_win_flags ^= SDL_WINDOW_BORDERLESS;
-            SDL_SetWindowBordered(g_window, (g_win_flags & SDL_WINDOW_BORDERLESS) == 0);
-          }
-        }
-        break;
-#ifdef PSP
-      case SDL_JOYBUTTONDOWN:
-      case SDL_JOYBUTTONUP: {
-        int b = RemapPspButton(event.jbutton.button);
-        if (b >= 0)
-          HandleGamepadInput(b, event.type == SDL_JOYBUTTONDOWN);
-        break;
-      }
-      case SDL_JOYAXISMOTION:
-        HandleGamepadAxisInput(event.jaxis.which, event.jaxis.axis, event.jaxis.value);
-        break;
-#endif
-      case SDL_KEYDOWN:
-        HandleInput(event.key.keysym.sym, event.key.keysym.mod, true);
-        break;
-      case SDL_KEYUP:
-        HandleInput(event.key.keysym.sym, event.key.keysym.mod, false);
-        break;
-      case SDL_QUIT:
-        running = false;
-        break;
-      }
-    }
-
-    if (!running)
+  for (;;) {
+    launcher_config.options.show_fps = g_config.display_perf;
+    launcher_config.options.show_fps_title = g_config.display_perf_title;
+    launcher_config.options.weather_effects = g_config.weather_effects;
+    launcher_config.options.tile_renderer = g_config.tile_renderer;
+    PspPlatform_Log("Opening launcher");
+    LauncherOutcome launched = Launcher_Run(&launcher_config);
+    PspPlatform_Log("Launcher: %s", !launched.start_game ? "Quit" :
+                    launched.role == kSessionRole_Host ? "Host" :
+                    launched.role == kSessionRole_Guest ? "Guest" : "Single Player");
+    g_display_perf = launched.options.show_fps;
+    g_config.display_perf = launched.options.show_fps;
+    g_config.display_perf_title = launched.options.show_fps_title;
+    g_config.weather_effects = launched.options.weather_effects;
+    g_config.tile_renderer = launched.options.tile_renderer;
+    if (!launched.start_game)
       break;
-    if (g_paused != audiopaused) {
-      audiopaused = g_paused;
-      if (device)
-        SDL_PauseAudioDevice(device, audiopaused);
-    }
 
-    if (g_paused) {
-      SDL_Delay(16);
-      continue;
-    }
-
-    // Clear gamepad inputs when joypad directional inputs to avoid wonkiness
-    int inputs = g_input1_state;
-    if (g_input1_state & 0xf0)
-      g_gamepad_buttons = 0;
-    inputs |= g_gamepad_buttons;
-
+    g_config.autosave = original_autosave;
+    g_config.enable_msu = original_enable_msu;
+    g_config.language = original_language;
+    g_wanted_zelda_features = g_config.features0;
+    g_ppu_render_flags = g_config.new_renderer * kPpuRenderFlags_NewRenderer |
+                         g_config.enhanced_mode7 * kPpuRenderFlags_4x4Mode7 |
+                         g_config.extend_y * kPpuRenderFlags_Height240 |
+                         g_config.no_sprite_limits * kPpuRenderFlags_NoSpriteLimits;
+    if (launched.role != kSessionRole_None) {
+      g_config.autosave = false;
+      g_config.enable_msu = false;
+      g_config.language = NULL;
 #ifdef PSP
-    uint32 net_start = coop_role ? SDL_GetTicks() : 0;
+      // Keep the SNES scanline sprite limits (see the PSP config override above).
+      g_ppu_render_flags = kPpuRenderFlags_NewRenderer |
+                           (g_config.extend_y ? kPpuRenderFlags_Height240 : 0);
+#else
+      g_ppu_render_flags = kPpuRenderFlags_NewRenderer | kPpuRenderFlags_NoSpriteLimits |
+                           (g_config.extend_y ? kPpuRenderFlags_Height240 : 0);
 #endif
-    if (coop_role) {
-      uint16 synced = inputs;
-      if (!Coop_Frame(&synced)) {
-        Coop_Stop();
-        Die("Co-op connection lost or game state disagreed. Reconnect to play.");
-      }
-      inputs = synced;
-    }
-    if (frameCtr == 0)
-      PspPlatform_Log("Running first game frame");
-#ifdef PSP
-    uint32 sim_start = coop_role ? SDL_GetTicks() : 0;
-#endif
-    SDL_LockMutex(g_audio_mutex);
-    bool is_replay = ZeldaRunFrame(inputs);
-    SDL_UnlockMutex(g_audio_mutex);
-
-    frameCtr++;
-
-    if ((g_turbo ^ (is_replay & g_replay_turbo)) && (frameCtr & (g_turbo ? 0xf : 0x7f)) != 0) {
-      continue;
+      fprintf(stderr, "Starting game as %s with %s\n",
+              launched.role == kSessionRole_Host ? "host" : "guest",
+              launched.peer_name[0] ? launched.peer_name : "peer");
     }
 
-    if (frameCtr == 1)
-      PspPlatform_Log("Rendering first game frame");
-#ifdef PSP
-    uint32 draw_start = coop_role ? SDL_GetTicks() : 0;
-#endif
-    DrawPpuFrameWithPerf();
-#ifdef PSP
-    if (coop_role) {
-      uint32 net_ms = sim_start - net_start;
-      coop_net_ms += net_ms;
-      if (net_ms > coop_max_net_ms)
-        coop_max_net_ms = net_ms;
-      coop_sim_ms += draw_start - sim_start;
-      coop_draw_ms += SDL_GetTicks() - draw_start;
-      if (++coop_frames == 300 || frameCtr == 60) {
-        PspPlatform_Log("Co-op %u frames, average ms: exchange %u, simulation %u, presentation %u, peak exchange %u",
-                        (unsigned)coop_frames, (unsigned)(coop_net_ms / coop_frames),
-                        (unsigned)(coop_sim_ms / coop_frames),
-                        (unsigned)(coop_draw_ms / coop_frames), (unsigned)coop_max_net_ms);
-        coop_frames = coop_net_ms = coop_sim_ms = coop_draw_ms = coop_max_net_ms = 0;
-      }
-    }
-#endif
-    if (frameCtr == 1 || frameCtr == 60 || frameCtr == 600 || frameCtr % 3600 == 0)
-      PspPlatform_Log("Rendered frame %u, module %u", (unsigned)frameCtr, main_module_index);
-
-    if (g_config.display_perf_title) {
-      char title[60];
-      snprintf(title, sizeof(title), "%s | FPS: %d", kWindowTitle, g_curr_fps);
-      SDL_SetWindowTitle(g_window, title);
-    }
-
-    // if vsync isn't working, delay manually
-    curTick = SDL_GetTicks();
-
-    if (!g_config.disable_frame_delay) {
-      static const uint8 delays[3] = { 17, 17, 16 }; // 60 fps
-      lastTick += delays[frameCtr % 3];
-
-      if (lastTick > curTick) {
-        uint32 delta = lastTick - curTick;
-        if (delta > 500) {
-          lastTick = curTick - 500;
-          delta = 500;
+    if (!engine_initialized) {
+      PspPlatform_Log("Loading assets");
+      LoadAssets();
+      PspPlatform_Log("Loading player graphics");
+      LoadLinkGraphics();
+      PspPlatform_Log("Initializing game engine");
+      ZeldaInitialize();
+      PspPlatform_Log("Setting up music and language");
+      g_audio_mutex = SDL_CreateMutex();
+      if (!g_audio_mutex)
+        Die("No mutex");
+      if (g_config.enable_audio) {
+        want.freq = g_config.audio_freq;
+        want.format = AUDIO_S16;
+        want.channels = g_config.audio_channels;
+        want.samples = g_config.audio_samples;
+        want.callback = &AudioCallback;
+        PspPlatform_Log("Opening audio device");
+        device = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
+        if (device == 0) {
+          PspPlatform_Log("Failed to open audio device: %s", SDL_GetError());
+          printf("Failed to open audio device: %s\n", SDL_GetError());
+          return 1;
         }
-//        printf("Sleeping %d\n", delta);
-        SDL_Delay(delta);
-      } else if (curTick - lastTick > 500) {
-        lastTick = curTick;
+        PspPlatform_Log("Audio ready: %d Hz, %u channels, %u samples", have.freq, have.channels, have.samples);
+        g_audio_channels = have.channels;
+        g_frames_per_block = (534 * have.freq) / 32000;
+        g_audiobuffer = malloc(g_frames_per_block * have.channels * sizeof(int16));
+      }
+      if (argc >= 1 && !g_run_without_emu)
+        LoadRom(argv[0]);
+      PspPlatform_Log("Preparing saves");
+      struct stat save_dir;
+      if (stat("saves", &save_dir) != 0)
+        mkdir("saves", 0755);
+      engine_initialized = true;
+    } else {
+      ZeldaReset(true);
+    }
+    g_zenv.ppu->extraLeftRight = UintMin(g_config.extended_aspect_ratio, kPpuExtraLeftRight);
+    ZeldaEnableMsu(g_config.enable_msu);
+    ZeldaSetLanguage(g_config.language);
+
+    if (launched.role != kSessionRole_Guest)
+      ZeldaReadSram();
+    PspPlatform_Log("Starting session");
+    if (!Coop_Start(launched.role)) {
+      Coop_Stop();
+      if (launched.role == kSessionRole_Guest) {
+        if (device)
+          SDL_PauseAudioDevice(device, 1);
+        continue;
+      }
+      Die("Co-op startup failed. Check both devices and reconnect.");
+    }
+
+#ifdef PSP
+    if (g_config.tile_renderer == kTileRenderer_Sdl) {
+      PspPlatform_Log("Using SDL tile renderer");
+    } else {
+      // The launcher uses SDL. Release its GU resources before taking over the display.
+      g_renderer_funcs.Destroy();
+      g_renderer_funcs = kPspRendererFuncs;
+      g_renderer_funcs.Initialize(window);
+      using_psp_renderer = true;
+      PspPlatform_Log("Using PSP GU tile renderer");
+    }
+#endif
+
+    bool running = true;
+    bool guest_disconnect = false;
+    SDL_Event event;
+    uint32 lastTick = SDL_GetTicks();
+    uint32 curTick = 0;
+    uint32 frameCtr = 0;
+#ifdef PSP
+    uint32 coop_frames = 0, coop_net_ms = 0, coop_sim_ms = 0, coop_draw_ms = 0;
+    uint32 coop_max_net_ms = 0;
+#endif
+    bool audiopaused = true;
+    g_paused = 0;
+    g_turbo = 0;
+    if (g_config.autosave)
+      HandleCommand(kKeys_Load + 0, true);
+    PspPlatform_Log("Entering game loop");
+    while (running) {
+
+      while (SDL_PollEvent(&event)) {
+        switch (event.type) {
+        case SDL_CONTROLLERDEVICEADDED:
+          OpenOneGamepad(event.cdevice.which);
+          break;
+        case SDL_CONTROLLERAXISMOTION:
+          HandleGamepadAxisInput(event.caxis.which, event.caxis.axis, event.caxis.value);
+          break;
+        case SDL_CONTROLLERBUTTONDOWN:
+        case SDL_CONTROLLERBUTTONUP: {
+          int b = RemapSdlButton(event.cbutton.button);
+          if (b >= 0)
+            HandleGamepadInput(b, event.type == SDL_CONTROLLERBUTTONDOWN);
+          break;
+        }
+        case SDL_MOUSEWHEEL:
+          if (SDL_GetModState() & KMOD_CTRL && event.wheel.y != 0)
+            ChangeWindowScale(event.wheel.y > 0 ? 1 : -1);
+          break;
+        case SDL_MOUSEBUTTONDOWN:
+          if (event.button.button == SDL_BUTTON_LEFT && event.button.state == SDL_PRESSED && event.button.clicks == 2) {
+            if ((g_win_flags & SDL_WINDOW_FULLSCREEN_DESKTOP) == 0 && (g_win_flags & SDL_WINDOW_FULLSCREEN) == 0 && SDL_GetModState() & KMOD_SHIFT) {
+              g_win_flags ^= SDL_WINDOW_BORDERLESS;
+              SDL_SetWindowBordered(g_window, (g_win_flags & SDL_WINDOW_BORDERLESS) == 0);
+            }
+          }
+          break;
+#ifdef PSP
+        case SDL_JOYBUTTONDOWN:
+        case SDL_JOYBUTTONUP: {
+          int b = RemapPspButton(event.jbutton.button);
+          if (b >= 0)
+            HandleGamepadInput(b, event.type == SDL_JOYBUTTONDOWN);
+          break;
+        }
+        case SDL_JOYAXISMOTION:
+          HandleGamepadAxisInput(event.jaxis.which, event.jaxis.axis, event.jaxis.value);
+          break;
+#endif
+        case SDL_KEYDOWN:
+          HandleInput(event.key.keysym.sym, event.key.keysym.mod, true);
+          break;
+        case SDL_KEYUP:
+          HandleInput(event.key.keysym.sym, event.key.keysym.mod, false);
+          break;
+        case SDL_QUIT:
+          running = false;
+          break;
+        }
+      }
+
+      if (!running)
+        break;
+      if (g_paused != audiopaused) {
+        audiopaused = g_paused;
+        if (device)
+          SDL_PauseAudioDevice(device, audiopaused);
+      }
+
+      if (g_paused) {
+        SDL_Delay(16);
+        continue;
+      }
+
+      // Clear gamepad inputs when joypad directional inputs to avoid wonkiness
+      int inputs = g_input1_state;
+      if (g_input1_state & 0xf0)
+        g_gamepad_buttons = 0;
+      inputs |= g_gamepad_buttons;
+
+#ifdef PSP
+      uint32 net_start = coop_role ? SDL_GetTicks() : 0;
+#endif
+      if (coop_role) {
+        uint16 synced = inputs;
+        if (!Coop_Frame(&synced)) {
+          if (launched.role == kSessionRole_Guest) {
+            guest_disconnect = true;
+            running = false;
+            break;
+          }
+          Coop_Stop();
+          Die("Co-op connection lost or game state disagreed. Reconnect to play.");
+        }
+        inputs = synced;
+      }
+      if (frameCtr == 0)
+        PspPlatform_Log("Running first game frame");
+#ifdef PSP
+      uint32 sim_start = coop_role ? SDL_GetTicks() : 0;
+#endif
+      SDL_LockMutex(g_audio_mutex);
+      bool is_replay = ZeldaRunFrame(inputs);
+      SDL_UnlockMutex(g_audio_mutex);
+
+      frameCtr++;
+
+      if ((g_turbo ^ (is_replay & g_replay_turbo)) && (frameCtr & (g_turbo ? 0xf : 0x7f)) != 0) {
+        continue;
+      }
+
+      if (frameCtr == 1)
+        PspPlatform_Log("Rendering first game frame");
+#ifdef PSP
+      uint32 draw_start = coop_role ? SDL_GetTicks() : 0;
+#endif
+      DrawPpuFrameWithPerf();
+#ifdef PSP
+      if (coop_role) {
+        uint32 net_ms = sim_start - net_start;
+        coop_net_ms += net_ms;
+        if (net_ms > coop_max_net_ms)
+          coop_max_net_ms = net_ms;
+        coop_sim_ms += draw_start - sim_start;
+        coop_draw_ms += SDL_GetTicks() - draw_start;
+        if (++coop_frames == 300 || frameCtr == 60) {
+          PspPlatform_Log("Co-op %u frames, average ms: exchange %u, simulation %u, presentation %u, peak exchange %u",
+                          (unsigned)coop_frames, (unsigned)(coop_net_ms / coop_frames),
+                          (unsigned)(coop_sim_ms / coop_frames),
+                          (unsigned)(coop_draw_ms / coop_frames), (unsigned)coop_max_net_ms);
+          coop_frames = coop_net_ms = coop_sim_ms = coop_draw_ms = coop_max_net_ms = 0;
+        }
+      }
+#endif
+      if (frameCtr == 1 || frameCtr == 60 || frameCtr == 600 || frameCtr % 3600 == 0)
+        PspPlatform_Log("Rendered frame %u, module %u", (unsigned)frameCtr, main_module_index);
+
+      if (g_config.display_perf_title) {
+        char title[60];
+        snprintf(title, sizeof(title), "%s | FPS: %d", kWindowTitle, g_curr_fps);
+        SDL_SetWindowTitle(g_window, title);
+      }
+
+      // if vsync isn't working, delay manually
+      curTick = SDL_GetTicks();
+
+      if (!g_config.disable_frame_delay) {
+        static const uint8 delays[3] = { 17, 17, 16 }; // 60 fps
+        lastTick += delays[frameCtr % 3];
+
+        if (lastTick > curTick) {
+          uint32 delta = lastTick - curTick;
+          if (delta > 500) {
+            lastTick = curTick - 500;
+            delta = 500;
+          }
+          SDL_Delay(delta);
+        } else if (curTick - lastTick > 500) {
+          lastTick = curTick;
+        }
       }
     }
+
+
+    if (g_config.autosave)
+      HandleCommand(kKeys_Save + 0, true);
+    if (coop_role)
+      Coop_Stop();
+    g_input1_state = 0;
+    g_gamepad_buttons = 0;
+    g_gamepad_modifiers = 0;
+    memset(g_gamepad_last_cmd, 0, sizeof(g_gamepad_last_cmd));
+    if (device)
+      SDL_PauseAudioDevice(device, 1);
+    if (guest_disconnect) {
+#ifdef PSP
+      if (using_psp_renderer) {
+        g_renderer_funcs.Destroy();
+        g_renderer_funcs = kSdlRendererFuncs;
+        if (!g_renderer_funcs.Initialize(window)) {
+          PspPlatform_Log("Renderer initialization failed: %s", SDL_GetError());
+          return 1;
+        }
+        using_psp_renderer = false;
+      }
+#endif
+      continue;
+    }
+    break;
   }
-  if (g_config.autosave)
-    HandleCommand(kKeys_Save + 0, true);
 
-  if (coop_role)
-    Coop_Stop();
-
-  // clean sdl
-  if (g_config.enable_audio) {
+  if (device) {
     SDL_PauseAudioDevice(device, 1);
     SDL_CloseAudioDevice(device);
   }
-
-  SDL_DestroyMutex(g_audio_mutex);
+  if (g_audio_mutex)
+    SDL_DestroyMutex(g_audio_mutex);
   free(g_audiobuffer);
-
   g_renderer_funcs.Destroy();
-
   SDL_DestroyWindow(window);
   SDL_Quit();
   PspPlatform_Log("Game shutdown complete");

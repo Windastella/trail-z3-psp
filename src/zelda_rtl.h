@@ -9,6 +9,7 @@
 #include <assert.h>
 
 #include "types.h"
+#include "util.h"
 #include "features.h"
 
 struct Snes;
@@ -74,6 +75,9 @@ enum {
 void SaveLoadSlot(int cmd, int which);
 void ZeldaWriteSram();
 void ZeldaReadSram();
+// Capture/restore the complete live SNES state for mid-game co-op joins.
+void ZeldaSaveSnapshot(ByteArray *out);
+bool ZeldaLoadSnapshot(const uint8 *data, size_t size);
 
 typedef void ZeldaRunFrameFunc(uint16 input, int run_what);
 typedef void ZeldaSyncAllFunc();

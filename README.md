@@ -6,14 +6,14 @@
 
 ## Playing together
 
-1. Use the same build and game data on both systems. Enable WLAN and choose **Host Game** on the PSP whose save you want to play.
-2. On the second PSP choose **Join Game**, select the host, and choose **Ready**. The host selects **Start Game** and controls file selection and shared story prompts.
-3. Once movement is available, the pale marker identifies the host and the green marker identifies the guest. Each player has their own viewport, and each PSP renders its own player's view. Either player can lead an area transition.
+1. Use the same build and game data on both systems. Enable WLAN and choose **Host Game** on the PSP whose save you want to play. The host starts the game immediately and keeps one Ad Hoc slot open.
+2. On the second PSP choose **Join Game**, select the host, and choose **Ready**. Player 2 joins at the next safe point in the host's game. The host controls file selection and shared story prompts.
+3. Once Player 2 joins, the pale marker identifies the host and the green marker identifies the guest. Each player has their own viewport, and each PSP renders its own player's view. Either player can lead an area transition.
 4. Press **Start** to choose an item for your own character. Use unassigned **L/R** buttons to cycle items. Each PSP displays its local item in the HUD.
 
 The host owns the save, story progression, upgrades, and unlocked items. Health, magic, and consumables are shared. Players can equip different tools from that inventory. The guest's selections last for the session and their local save stays untouched.
 
-Co-op has been tested in PPSSPP through the opening house exit. Physical PSP play and full campaign compatibility are unverified. Some scripted interactions, enemy targeting, and puzzles still focus on the host. A lost connection ends play and requires a restart. Use the normal in-game save system. Co-op disables desktop snapshots, turbo, and cheats.
+Co-op has been tested in PPSSPP through the opening house exit. Physical PSP play and full campaign compatibility are unverified. Some scripted interactions, enemy targeting, and puzzles still focus on the host. If Player 2 leaves or the connection drops, the host continues solo from the current game and reopens the slot; Player 2 returns to the launcher and can rejoin with a fresh snapshot. Use the normal in-game save system. Co-op disables desktop snapshots, turbo, and cheats.
 
 ## Project scope
 

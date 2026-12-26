@@ -927,109 +927,20 @@ static void DrawLobbyPlayers(LauncherCtx *ctx, uint8 *px, int pitch, SessionRole
 
 static int RunHostSession(LauncherCtx *ctx, InputState *in, SessionRole *role_out,
                           char *peer_out, size_t peer_size) {
+  (void)in;
+  (void)peer_size;
   char err[128];
   if (!ctx->session->HostStart("Zelda3 PSP", err, sizeof(err))) {
     char msg[512];
     snprintf(msg, sizeof(msg), "Could not host a game.\n%s", err);
     return ShowSessionError(ctx, in, "HOST GAME", msg, "Back");
   }
-  int selected = 0;
-  char status[128];
-  snprintf(status, sizeof(status), "Advertising one open slot...");
-  bool guest_joined = false;
-  bool start_sent = false;
-  uint32 start_sent_ms = 0;
-  SessionPeer guest;
-  memset(&guest, 0, sizeof(guest));
-
-  for (;;) {
-    uint32 ev = ctx->session->Poll();
-    if (ev & kSessionEvent_GuestJoined) {
-      const SessionPeer *r = ctx->session->RemotePeer();
-      if (r != NULL)
-        guest = *r;
-      guest.ready = false;
-      guest_joined = true;
-      start_sent = false;
-      snprintf(status, sizeof(status), "Guest joined. Waiting for Ready.");
-    }
-    if (ev & kSessionEvent_GuestReady) {
-      guest.ready = ctx->session->GuestReady();
-      if (!start_sent) {
-        snprintf(status, sizeof(status), "%s",
-                 guest.ready ? "Guest is ready. Select Start Game." : "Guest is not ready.");
-      }
-    }
-    if (ev & kSessionEvent_GuestLeft) {
-      guest_joined = false;
-      memset(&guest, 0, sizeof(guest));
-      start_sent = false;
-      ctx->session->HostReopenSlot();
-      snprintf(status, sizeof(status), "Guest left. Slot reopened.");
-    }
-    if (ev & kSessionEvent_StartAcked) {
-      *role_out = kSessionRole_Host;
-      snprintf(peer_out, peer_size, "%s", guest.name);
-      return kFlow_Start;
-    }
-    if (ev & kSessionEvent_Failed) {
-      char msg[512];
-      snprintf(msg, sizeof(msg), "The Ad Hoc session failed.\n%s", ctx->session->Error());
-      return ShowSessionError(ctx, in, "HOST GAME", msg, "Back");
-    }
-    if (start_sent && SDL_GetTicks() - start_sent_ms > 8000) {
-      return ShowSessionError(ctx, in, "HOST GAME",
-          "The guest did not acknowledge the start request.\nSelect Retry to host again.", "Back");
-    }
-    const SessionPeer *rp = ctx->session->RemotePeer();
-    if (guest_joined && rp != NULL) {
-      guest = *rp;
-      guest.ready = ctx->session->GuestReady();
-    }
-
-    bool can_start = guest_joined && guest.ready && !start_sent;
-    uint8 *px = NULL;
-    int pitch = 0;
-    if (FrameBegin(ctx, &px, &pitch)) {
-      DrawHeader(ctx, px, pitch, "HOST LOBBY", "Ad Hoc local play");
-      DrawLobbyPlayers(ctx, px, pitch, kSessionRole_Host, ctx->session->LocalPeer(), &guest, guest_joined);
-      DrawTextCentered(ctx, px, pitch, 106, status, kColDim, 1);
-      MenuEntry entries[2];
-      memset(entries, 0, sizeof(entries));
-      snprintf(entries[0].label, sizeof(entries[0].label), "Start Game");
-      snprintf(entries[0].value, sizeof(entries[0].value), "%s",
-               start_sent ? "Starting..." : (can_start ? "" : "Waiting"));
-      entries[0].disabled = !can_start;
-      snprintf(entries[1].label, sizeof(entries[1].label), "Cancel");
-      DrawMenuList(ctx, px, pitch, entries, 2, selected, 126, 22);
-      const char *extra = ctx->session->SimulateToggleGuest != NULL ? "X: Sim guest" : NULL;
-      DrawFooter(ctx, px, pitch, selected == 0 ? "Start" : "Cancel", "Cancel", extra);
-      FrameEnd(ctx);
-    }
-    bool quit = false;
-    uint32 mask = PollInput(ctx, in, &quit);
-    if (quit)
-      return kFlow_Quit;
-    if (mask & kIn_Up)
-      selected = (selected + 1) % 2;
-    if (mask & kIn_Down)
-      selected = (selected + 1) % 2;
-    if ((mask & kIn_Alt) && ctx->session->SimulateToggleGuest != NULL)
-      ctx->session->SimulateToggleGuest();
-    if (mask & kIn_Back)
-      return kFlow_Back;
-    if (mask & kIn_Confirm) {
-      if (selected == 1)
-        return kFlow_Back;
-      if (selected == 0 && can_start) {
-        ctx->session->HostSendStart();
-        start_sent = true;
-        start_sent_ms = SDL_GetTicks();
-        snprintf(status, sizeof(status), "Starting game... waiting for guest.");
-      }
-    }
-    SDL_Delay(16);
-  }
+  // Start playing immediately while the Ad Hoc session advertises one slot.
+  // The game loop polls the session and sends a live snapshot when Player 2
+  // joins at a safe point.
+  *role_out = kSessionRole_Host;
+  peer_out[0] = '\0';
+  return kFlow_Start;
 }
 
 static int ScreenHostGame(LauncherCtx *ctx, InputState *in, SessionRole *role_out,

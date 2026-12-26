@@ -106,16 +106,16 @@ The current `LoadAssets()` exits on failure before SDL startup. Split validation
 | Menu option | Behavior |
 | --- | --- |
 | Single Player | Default selection. Go directly to the normal game startup without initializing networking. |
-| Host Game | Advertise one open slot. Show the host name and waiting status. Stop advertising when a guest connects. |
+| Host Game | Start the game immediately and advertise one open slot. Keep the slot open until a guest connects. |
 | Join Game | Discover nearby sessions, list hosts by name, and let the player select one. Show an empty state and a refresh action when no hosts are available. |
 | Quit | Close any active session and exit. |
 
 ### Lobby and handoff
 
 1. Show connection progress and allow cancellation throughout discovery and setup. Reject a second guest or incompatible protocol version with a clear message.
-2. Display both players, their roles, and readiness. The guest selects **Ready**. Enable **Start Game** for the host only after the guest is ready.
-3. The host sends the initial shared game state. Wait for the guest to acknowledge it before starting simulation. Pass the established session and player roles into gameplay, and consume the launch button press so it cannot activate a game control.
-4. If the guest leaves the lobby, reset readiness and reopen the host's slot. If the host leaves, return the guest to discovery. On timeout, WLAN failure, or connection loss, release stale session resources, explain the failure, and offer **Retry** and **Back**. Offline play must remain available.
+2. The host plays while advertising. The guest selects **Ready**. When the host is in a controllable area, queue the join through menus, cutscenes, and room transitions; then pause briefly and send the guest a snapshot of the live game state. The snapshot includes the current room, world state, and shared progress, not just saved SRAM.
+3. Once the guest confirms it loaded the snapshot, spawn Player 2 beside the host and start the synchronized input exchange at the agreed tick. Use a fresh game ID for each join so delayed packets from a previous connection are ignored. If the join fails, resume the host's solo game from the same point.
+4. If Player 2 leaves, times out, or disagrees on state, finish at the last completed host tick, clear Player 2's input and sprites, return control of any guest-owned menu to the host, continue solo, and reopen the slot. Send the guest back to the launcher; rejoining uses a fresh snapshot of the host's current game.
 
 ### UI integration
 
@@ -128,13 +128,13 @@ Use a small C menu with SDL2 input and bitmap text. The existing game already po
 
 ## Local co-op
 
-One PSP hosts a game. A second PSP discovers and joins it over PSP Ad Hoc without an access point. Each player controls their own character. Both systems must show the same active area, both characters, and the same shared world changes. The host confirms shared state and resolves competing transitions.
+One PSP hosts a game and starts in the game immediately. A second PSP discovers and joins it over PSP Ad Hoc without an access point at a safe point in the host's current game. Each player controls their own character. Both systems must show the same active area, both characters, and the same shared world changes. The host confirms shared state and resolves competing transitions. Player 2 can leave and rejoin while the host keeps the current game and progress.
 
 ### Progress and equipment
 
 - Both devices use the host's SRAM and file selection. Only the host writes progress to disk. A guest never imports their own progression, writes the host's save to their device, or changes their local save.
 - Acquisitions, permanent upgrades, health, magic, and consumables belong to the party. Each player independently selects tools, bottle slots, and optional button assignments from the shared inventory. Local HUDs show their own selected tool. Changing rooms preserves the selections.
-- Normal gameplay uses synchronized input ticks. The guest requests each tick with its input. The host sends its input and confirms the prior party state. Retransmissions reuse the same sequence and reply. The next request acknowledges the previous step. Both simulations evaluate the same host-first control order. A timeout or disagreement ends the session.
+- Normal gameplay uses synchronized input ticks. The guest requests each tick with its input. The host sends its input and confirms the prior party state. Retransmissions reuse the same sequence and reply. The next request acknowledges the previous step. Both simulations evaluate the same host-first control order. A timeout or disagreement ends the guest session; the host finishes at its last completed tick, continues solo, and reopens the slot.
 - Each player has an independent camera viewport, and each system renders its local player's viewport. One inventory screen is shared; the player who opens it controls that screen. The host handles file selection and story prompts. Full campaign coverage remains a test goal.
 
 ## Area transitions
@@ -145,7 +145,7 @@ A transition is any event that moves play to a different room, screen, map, or w
 2. **Choose once.** The host validates requests against the current area and game state. Process shared ticks in order, accounting for both players' inputs before committing a tick. The earliest valid trigger wins regardless of packet arrival order. If both trigger on the same tick and no finer ordering exists, choose the host's request.
 3. **Commit.** The host sends both systems one decision with a unique transition ID, initiator, destination, and arrival position. Lock further transitions while loading. Discard losing requests and ignore duplicates or delayed requests from the previous area instance, even if the party later returns there.
 4. **Spawn together.** Apply the winning exit's normal arrival rules to the initiator. Place the other player at exactly the same destination coordinates and floor as the initiator, regardless of where the other player was. Allow initial overlap so both can move away.
-5. **Resume.** Both systems acknowledge the same transition and resume play once both are ready. Require a fresh trigger before accepting another transition. If the connection drops while loading, end co-op with a visible error instead of waiting indefinitely.
+5. **Resume.** Both systems acknowledge the same transition and resume play once both are ready. Require a fresh trigger before accepting another transition. If the connection drops while loading, send the guest back to the launcher and let the host continue solo with the slot reopened instead of waiting indefinitely.
 
 ## Acceptance tests
 
@@ -165,11 +165,11 @@ Exercise launcher states on Linux with simulated peers. Verify real Ad Hoc behav
 | Remapped co-op controls | Swap Cross and Circle on one PSP. Verify gameplay prompts follow that player's bindings while the other PSP retains its defaults. |
 | Launcher navigation | Complete every menu action with a controller alone and again with a keyboard on Linux. |
 | Scan with no hosts | Cancel or refresh during discovery. Return to Single Player without restarting. |
-| Guest joins and leaves before launch | Start stays disabled until Ready. Leaving clears readiness and reopens the slot. |
-| Start co-op | Both peers enter the same initial state exactly once. The launch button does not trigger a gameplay action. |
+| Guest joins and leaves | The host starts solo and advertises. The guest joins at a safe point, leaves, and rejoins; the host keeps its current game and progress and reopens the slot. |
+| Mid-game join | The host starts solo. The guest joins during play from a live snapshot and both enter the same state. If the join fails, the host resumes solo from the same point. |
 | Connection failure | Simulate a timeout or incompatible peer. Verify the error, retry, and return to offline play. |
 | Save ownership and loadouts | Start with different local saves. Select the host’s file. Equip a bow and a boomerang independently, change areas, and verify both selections persist. Check that the guest save is unchanged after leaving. |
-| Packet loss | Drop a save chunk and an input response, then duplicate a request. Both peers must resume on the same tick without applying an input twice. |
+| Packet loss | Drop a snapshot chunk and an input response, then duplicate a request. Both peers must resume on the same tick without applying an input twice. |
 | Ad Hoc session | The guest finds and joins the host without a router. Both players can move independently and see each other. |
 | Guest enters stairs while host is across the room | Both arrive at the guest's stair landing on the same floor and coordinates. |
 | Host crosses a screen boundary while guest stays behind | Both arrive together at the host's entry point. |
@@ -177,4 +177,4 @@ Exercise launcher states on Linux with simulated peers. Verify real Ad Hoc behav
 | Both choose different exits on an unresolved same-tick tie | The host's exit wins once. Both spawn at the host's arrival point. |
 | Invalid exit followed by a valid warp | The valid warp moves both players. |
 | Duplicate request during loading or delayed request after arrival | No second transfer occurs. A fresh transition works after both players resume. |
-| Peer disconnects during loading | The remaining PSP reports the disconnect and leaves co-op. |
+| Peer disconnects during loading | The host continues solo from the last completed tick and reopens the slot; the guest returns to the launcher. |
