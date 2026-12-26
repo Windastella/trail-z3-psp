@@ -1,10 +1,13 @@
 #pragma once
 #include "session.h"
+#include "coop_state.h"
 
 extern SessionRole coop_role;
 extern bool coop_music_playing;
 extern bool coop_guest_active;
 extern uint16 coop_guest_input;
+// Audio commands the host NMI consumed this frame, mirrored to the guest.
+extern uint8 coop_audio_music, coop_audio_ambient, coop_audio_sfx1, coop_audio_sfx2;
 
 typedef struct CoopParty {
   uint16 x, y, guest_x, guest_y, room;
@@ -23,11 +26,27 @@ bool Coop_CanJoin(void);
 void Coop_BeginPlayers(void);
 void Coop_MoveGuest(void);
 bool Coop_IsSimulatingGuest(void);
-uint16 *Coop_PrepareOverworldView(uint16 saved[4096], uint32 render_flags);
 void Coop_EndPlayers(void);
 bool Coop_EnterGuest(void);
 void Coop_LeaveGuest(void);
 void Coop_LocalHud(uint16 *dst);
+
+// Host-authoritative co-op (COOP_HOST_AUTHORITY.md): the guest never
+// simulates the world. It streams input upstream and renders the render state
+// the host sends every frame.
+bool Coop_IsRenderOnlyGuest(void);
+// Host: capture the render state of the frame that is about to be drawn.
+void Coop_CaptureWorldState(CoopWorldState *out);
+// Guest: push a streamed frame into ppu/dma, g_ram and the local overlays.
+void Coop_ApplyWorldState(const CoopWorldState *ws);
+// Host: encode + send the captured frame (called after the NMI of each frame).
+void Coop_HostSendState(void);
+// Diagnostics (tests / bug reports).
+uint32 Coop_StateTick(void);
+int Coop_StateMismatches(void);
+// Guest: true when the applied render state hashes to the host's and no
+// resync is pending.
+bool Coop_StateSynced(void);
 typedef struct CoopMarker {
   int x, y;
   uint32 color;

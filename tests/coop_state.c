@@ -164,6 +164,9 @@ static void TestCaptureApplyRoundTrip(void) {
   host_ppu.m7yFlip = false;
   host_ppu.extraLeftRight = 96;
   host_ppu.renderFlags = 5;
+  host_ppu.extraLeftCur = 6;
+  host_ppu.extraRightCur = 7;
+  host_ppu.extraBottomCur = 8;
   for (int i = 0; i < 0x110; i++)
     host_ppu.oam[i] = (uint16)Rnd();
   for (int i = 0; i < 0x100; i++)
@@ -221,6 +224,8 @@ static void TestCaptureApplyRoundTrip(void) {
   assert(guest_ppu.m7largeField == true && guest_ppu.m7charFill == true &&
          guest_ppu.m7xFlip == true && guest_ppu.m7yFlip == false);
   assert(guest_ppu.extraLeftRight == 96 && guest_ppu.renderFlags == 5);
+  assert(guest_ppu.extraLeftCur == 6 && guest_ppu.extraRightCur == 7 &&
+         guest_ppu.extraBottomCur == 8);
   assert(memcmp(guest_ppu.oam, host_ppu.oam, sizeof(host_ppu.oam)) == 0);
   assert(memcmp(guest_ppu.cgram, host_ppu.cgram, sizeof(host_ppu.cgram)) == 0);
   assert(guest_ppu.player2Count == 7);
@@ -246,8 +251,8 @@ static void TestCaptureApplyRoundTrip(void) {
          guest_dma.channel[7].indBank == 0x7e);
   // hdmaActive is derived from hdma_en_copy, not from CoopState_Apply.
   assert(guest_dma.channel[6].hdmaActive == false);
-  assert(ws.hdma_en_copy == 0x40 && ws.irq_flag == 0x80 &&
-         ws.selectfile_var8 == 0x1234);
+  assert(ws.hdma_en_copy == 0x40 && ws.irq_latch == 0x80 &&
+         ws.bg3_irq_scroll == 0x1234);
 
   // cgram changed once -> paletteVersion bumped once; identical re-apply is a
   // no-op for the cache version.
@@ -271,6 +276,17 @@ static void TestFrameCodec(void) {
   host_ws.guest_anim = 3;
   host_ws.guest_dir = 2;
   CoopState_Capture(&host_ppu, &host_dma, 0x41, 0x81, 0x2222, &host_ws);
+  host_ws.music_cmd = 0x1a;
+  host_ws.sfx_ambient = 0x2b;
+  host_ws.sfx1 = 0x3c;
+  host_ws.sfx2 = 0x4d;
+  host_ws.markerMask = 3;
+  host_ws.markerX[0] = -12;
+  host_ws.markerY[0] = 40;
+  host_ws.markerX[1] = 300;
+  host_ws.markerY[1] = -7;
+  host_ws.hdmaTable[7] = 0x4321;
+  host_ws.hdmaTable[kCoopState_HdmaTableWords - 1] = 0xbeef;
 
   int n = CoopState_EncodeFrame(&enc, &host_ws, frame, (int)sizeof(frame));
   assert(n > 0);
@@ -287,25 +303,32 @@ static void TestFrameCodec(void) {
          guest_ws.bgLayer[2].tilemapWider == host_ws.bgLayer[2].tilemapWider);
   assert(guest_ws.m7matrix[3] == host_ws.m7matrix[3]);
   assert(guest_ws.m7largeField == host_ws.m7largeField);
-  assert(guest_ws.irq_flag == 0x81 && guest_ws.hdma_en_copy == 0x41 &&
-         guest_ws.selectfile_var8 == 0x2222);
+  assert(guest_ws.irq_latch == 0x81 && guest_ws.hdma_en_copy == 0x41 &&
+         guest_ws.bg3_irq_scroll == 0x2222);
   assert(guest_ws.hdma[0].aAdr == host_ws.hdma[0].aAdr &&
          guest_ws.hdma[1].indirect == host_ws.hdma[1].indirect);
+  assert(guest_ws.music_cmd == 0x1a && guest_ws.sfx_ambient == 0x2b &&
+         guest_ws.sfx1 == 0x3c && guest_ws.sfx2 == 0x4d);
+  assert(guest_ws.markerMask == 3 && guest_ws.markerX[0] == -12 &&
+         guest_ws.markerY[0] == 40 && guest_ws.markerX[1] == 300 &&
+         guest_ws.markerY[1] == -7);
+  assert(guest_ws.hdmaTable[7] == 0x4321 &&
+         guest_ws.hdmaTable[kCoopState_HdmaTableWords - 1] == 0xbeef);
   assert(memcmp(guest_ws.oam, host_ws.oam, sizeof(host_ws.oam)) == 0);
   assert(memcmp(guest_ws.cgram, host_ws.cgram, sizeof(host_ws.cgram)) == 0);
   assert(guest_ws.player2Count == host_ws.player2Count);
   assert(memcmp(guest_ws.player2Tiles, host_ws.player2Tiles,
                 sizeof(host_ws.player2Tiles)) == 0);
 
-  // Unchanged second frame: fixed scalar+OAM+CGRAM-delta+flag = 672 bytes.
+  // Unchanged second frame: fixed scalar+OAM+CGRAM/HDMA deltas+flag = 690 bytes.
   int n2 = CoopState_EncodeFrame(&enc, &host_ws, frame, (int)sizeof(frame));
-  assert(n2 == 672);
+  assert(n2 == 690);
   assert(CoopState_DecodeFrame(frame, n2, &guest_ws) == n2);
 
   // A single CGRAM word change adds one 6-byte run (header already counted).
   host_ws.cgram[100] ^= 0x1234;
   int n3 = CoopState_EncodeFrame(&enc, &host_ws, frame, (int)sizeof(frame));
-  assert(n3 == 672 + 6);
+  assert(n3 == 690 + 6);
   assert(CoopState_DecodeFrame(frame, n3, &guest_ws) == n3);
   assert(guest_ws.cgram[100] == host_ws.cgram[100]);
 
@@ -314,7 +337,7 @@ static void TestFrameCodec(void) {
   host_ws.player2Count = 9;
   host_ws.player2Oam[0] ^= 0xffff;
   int n4 = CoopState_EncodeFrame(&enc, &host_ws, frame, (int)sizeof(frame));
-  assert(n4 == 672 + 925);
+  assert(n4 == 690 + 925);
   assert(CoopState_DecodeFrame(frame, n4, &guest_ws) == n4);
   assert(guest_ws.player2Count == 9 &&
          guest_ws.player2Oam[0] == host_ws.player2Oam[0]);
@@ -324,10 +347,201 @@ static void TestFrameCodec(void) {
   host_ws.cgram[200] ^= 0x00ff;
   assert(CoopState_EncodeFrame(&enc, &host_ws, frame, 400) == -1);
   int n5 = CoopState_EncodeFrame(&enc, &host_ws, frame, (int)sizeof(frame));
-  assert(n5 == 672 + 6);  // cgram run only; player-2 mirrors already match
+  assert(n5 == 690 + 6);  // cgram run only; player-2 mirrors already match
   assert(CoopState_DecodeFrame(frame, n5, &guest_ws) == n5);
   assert(guest_ws.cgram[200] == host_ws.cgram[200]);
   assert(guest_ws.player2Count == 9);
+
+  // An HDMA table word change adds one 6-byte run.
+  host_ws.hdmaTable[10] ^= 0x00ff;
+  int n6 = CoopState_EncodeFrame(&enc, &host_ws, frame, (int)sizeof(frame));
+  assert(n6 == 690 + 6);
+  assert(CoopState_DecodeFrame(frame, n6, &guest_ws) == n6);
+  assert(guest_ws.hdmaTable[10] == host_ws.hdmaTable[10]);
+}
+
+// The hash must only depend on the render state, so two peers that applied the
+// same pixels hash identically, and any difference shows up.
+static void TestHash(void) {
+  static CoopWorldState a, b;
+  static uint16 va[kCoopState_VramWords], vb[kCoopState_VramWords];
+  static uint8 sa[kCoopState_SramBytes], sb[kCoopState_SramBytes];
+
+  memset(&a, 0, sizeof(a));
+  memset(va, 0, sizeof(va));
+  memset(sa, 0, sizeof(sa));
+  a.screenEnabled[0] = 0x11;
+  a.cgram[3] = 0x7fff;
+  a.hdmaTable[9] = 0x1234;
+  a.oam[5] = 0xbeef;
+  va[100] = 0x55aa;
+  sa[70] = 0x99;
+  b = a;
+  memcpy(vb, va, sizeof(va));
+  memcpy(sb, sa, sizeof(sa));
+
+  uint32 h = CoopState_Hash(&a, va, sa);
+  assert(h == CoopState_Hash(&b, vb, sb));
+
+  b.cgram[3] ^= 1;
+  assert(CoopState_Hash(&b, vb, sb) != h);
+  b = a;
+  b.oam[5] ^= 1;
+  assert(CoopState_Hash(&b, vb, sb) != h);
+  b = a;
+  b.hdmaTable[9] ^= 1;
+  assert(CoopState_Hash(&b, vb, sb) != h);
+  b = a;
+  b.extraLeftCur ^= 1;
+  assert(CoopState_Hash(&b, vb, sb) != h);
+  b = a;
+  vb[100] ^= 1;
+  assert(CoopState_Hash(&b, vb, sb) != h);
+  memcpy(vb, va, sizeof(va));
+  sb[70] ^= 1;
+  assert(CoopState_Hash(&b, vb, sb) != h);
+}
+
+// Budgeted diffs must respect the byte budget and still converge.
+static void TestBudgetedDiffs(void) {
+  static uint8 out[8192];
+  static uint16 dst[kCoopState_VramWords];
+  static uint8 dst_sram[kCoopState_SramBytes];
+
+  // Alternating words: worst case for run splitting.
+  for (int i = 0; i < kCoopState_VramWords; i++)
+    cur_vram[i] = (i & 1) ? (uint16)(0x1000 + i) : 0;
+  memset(mirror_vram, 0, sizeof(mirror_vram));
+  memset(dst, 0, sizeof(dst));
+  int frames = 0, total = 0;
+  while (memcmp(mirror_vram, cur_vram, sizeof(mirror_vram)) != 0) {
+    int n = CoopState_DiffVramBudget(cur_vram, mirror_vram, out, 100);
+    assert(n >= 2 && n <= 100);
+    assert(CoopState_ApplyVram(dst, out, n) == n);
+    total += n;
+    assert(++frames < 2000);
+  }
+  assert(memcmp(dst, cur_vram, sizeof(dst)) == 0);
+  assert(CoopState_DiffVramBudget(cur_vram, mirror_vram, out, 100) == 2);
+  assert(total > 100);
+
+  for (int i = 0; i < kCoopState_SramBytes; i++)
+    cur_sram[i] = (i & 1) ? (uint8)(0x11 + i) : 0;
+  memset(mirror_sram, 0, sizeof(mirror_sram));
+  memset(dst_sram, 0, sizeof(dst_sram));
+  frames = 0;
+  while (memcmp(mirror_sram, cur_sram, sizeof(mirror_sram)) != 0) {
+    int n = CoopState_DiffSramBudget(cur_sram, mirror_sram, out, 40);
+    assert(n >= 2 && n <= 40);
+    assert(CoopState_ApplySram(dst_sram, out, n) == n);
+    assert(++frames < 1000);
+  }
+  assert(memcmp(dst_sram, cur_sram, sizeof(dst_sram)) == 0);
+  assert(CoopState_DiffSramBudget(cur_sram, mirror_sram, out, 40) == 2);
+}
+
+static CoopStateStream stream;
+static CoopWorldState send_ws, recv_ws;
+static uint16 host_vram[kCoopState_VramWords], guest_vram[kCoopState_VramWords];
+static uint8 host_sram[kCoopState_SramBytes], guest_sram[kCoopState_SramBytes];
+static uint8 payload[kCoopState_MaxPayload];
+
+// SyncHost -> steady frame is one packet; changes drain over several frames;
+// a resync rebuilds everything from zero.
+static void TestStream(void) {
+  memset(&stream, 0, sizeof(stream));
+  memset(&send_ws, 0, sizeof(send_ws));
+  memset(&recv_ws, 0, sizeof(recv_ws));
+  for (int i = 0; i < kCoopState_VramWords; i++) {
+    host_vram[i] = (uint16)Rnd();
+    guest_vram[i] = host_vram[i];
+  }
+  for (int i = 0; i < kCoopState_SramBytes; i++) {
+    host_sram[i] = (uint8)Rnd();
+    guest_sram[i] = host_sram[i];
+  }
+  send_ws.screenEnabled[0] = 0x17;
+  send_ws.brightness = 15;
+  send_ws.cgram[5] = 0x7fff;
+  send_ws.hdmaTable[3] = 0x0200;
+  send_ws.oam[1] = 0x1234;
+  recv_ws = send_ws;
+
+  CoopStateStream_SyncHost(&stream, &send_ws, host_vram, host_sram);
+
+  send_ws.tick = 1;
+  int n = CoopStateStream_Build(&stream, &send_ws, host_vram, host_sram,
+                                payload, (int)sizeof(payload));
+  CoopStateFrame f;
+  assert(CoopState_ParseHeader(payload, n, &f));
+  assert(f.seq == 1 && f.state_len == 690 && f.vram_len == 2 && f.sram_len == 2);
+  assert(n == kCoopState_PayloadHeader + f.state_len + f.vram_len + f.sram_len);
+  assert(n < 1024);  // steady state fits one packet
+  bool matched = false;
+  assert(CoopStateStream_Apply(payload, n, &f, &recv_ws, guest_vram, guest_sram,
+                               &matched) == n);
+  assert(matched && f.flags == 0);
+
+  // Scatter changes across VRAM/SRAM/CGRAM/HDMA; draining converges.
+  for (int k = 0; k < 40; k++)
+    host_vram[Rnd() % kCoopState_VramWords] ^= (uint16)(Rnd() | 1);
+  for (int k = 0; k < 6; k++)
+    host_sram[(Rnd() % kCoopState_SramBytes) & ~31u] ^= 0x5a;
+  send_ws.cgram[9] ^= 0x0101;
+  send_ws.hdmaTable[4] ^= 0x0040;
+  int frames = 0;
+  do {
+    n = CoopStateStream_Build(&stream, &send_ws, host_vram, host_sram,
+                              payload, (int)sizeof(payload));
+    assert(CoopState_ParseHeader(payload, n, &f));
+    matched = false;
+    assert(CoopStateStream_Apply(payload, n, &f, &recv_ws, guest_vram, guest_sram,
+                                 &matched) == n);
+    assert(++frames < 200);
+  } while (!matched);
+  assert(memcmp(guest_vram, host_vram, sizeof(guest_vram)) == 0);
+  assert(memcmp(guest_sram, host_sram, sizeof(guest_sram)) == 0);
+
+  // A large change is budgeted over several frames instead of one burst.
+  for (int i = 0; i < kCoopState_VramWords; i++)
+    host_vram[i] ^= (uint16)(i * 7 + 1);
+  frames = 0;
+  do {
+    n = CoopStateStream_Build(&stream, &send_ws, host_vram, host_sram,
+                              payload, (int)sizeof(payload));
+    assert(CoopState_ParseHeader(payload, n, &f));
+    matched = false;
+    assert(CoopStateStream_Apply(payload, n, &f, &recv_ws, guest_vram, guest_sram,
+                                 &matched) == n);
+    assert(++frames < 400);
+  } while (!matched);
+  assert(frames > 1);
+  assert(memcmp(guest_vram, host_vram, sizeof(guest_vram)) == 0);
+
+  // Guest lost the stream: ResetHost makes the next frame a resync and the
+  // guest rebuilds from zero until the hash matches again.
+  for (int i = 0; i < kCoopState_VramWords; i++)
+    host_vram[i] = (uint16)Rnd();
+  CoopStateStream_ResetHost(&stream);
+  send_ws.screenEnabled[0] = 0x01;
+  frames = 0;
+  do {
+    n = CoopStateStream_Build(&stream, &send_ws, host_vram, host_sram,
+                              payload, (int)sizeof(payload));
+    assert(CoopState_ParseHeader(payload, n, &f));
+    assert(f.flags == (frames == 0 ? kCoopStateFlag_Resync : 0));
+    if (f.flags & kCoopStateFlag_Resync) {
+      memset(&recv_ws, 0, sizeof(recv_ws));
+      memset(guest_vram, 0, sizeof(guest_vram));
+      memset(guest_sram, 0, sizeof(guest_sram));
+    }
+    matched = false;
+    assert(CoopStateStream_Apply(payload, n, &f, &recv_ws, guest_vram, guest_sram,
+                                 &matched) == n);
+    assert(++frames < 200);
+  } while (!matched);
+  assert(memcmp(guest_vram, host_vram, sizeof(guest_vram)) == 0);
+  assert(recv_ws.screenEnabled[0] == 0x01);
 }
 
 int main(void) {
@@ -338,6 +552,9 @@ int main(void) {
   TestSramRollbackOnCap();
   TestCaptureApplyRoundTrip();
   TestFrameCodec();
+  TestHash();
+  TestBudgetedDiffs();
+  TestStream();
   printf("ok\n");
   return 0;
 }

@@ -33,6 +33,12 @@ static uint16 start_room;
 static int guest_x, guest_y;
 static bool host_sprite_visible;
 
+uint8 coop_audio_music, coop_audio_ambient, coop_audio_sfx1, coop_audio_sfx2;
+
+// Markers streamed to a render-only guest (viewport-relative).
+static uint8 s_guest_marker_mask;
+static int16 s_guest_marker_x[2], s_guest_marker_y[2];
+
 typedef struct MapScroll {
   uint16 source, column, row, transition, area;
   uint8 camera_delta[3];
@@ -571,41 +577,71 @@ void Coop_EndPlayers(void) {
   }
 }
 
-// The game streams BG2 into a 512x512 ring for the primary camera. Build
-// the visible part from the shared Map16 data for the camera being presented.
-uint16 *Coop_PrepareOverworldView(uint16 saved[4096], uint32 render_flags) {
-  Ppu *ppu = g_zenv.ppu;
-  const BgLayer *bg = &ppu->bgLayer[1];
-  if (!coop_guest_active || !active || main_module_index != 9 || submodule_index ||
-      ppu->mode != 1 || !bg->tilemapWider || !bg->tilemapHigher ||
-      bg->tilemapAdr > 0x7000)
-    return NULL;
-
-  uint16 *ring = ppu->vram + bg->tilemapAdr;
-  memcpy(saved, ring, 4096 * sizeof(*ring));
-  const uint16 *map8 = GetMap16toMap8Table();
-  int side = ppu->extraLeftRight;
-  int height = (render_flags & kPpuRenderFlags_Height240) ? 240 : 224;
-  int left = (BG2HOFS_copy - side) & ~7;
-  int top = BG2VOFS_copy & ~7;
-  for (int y = top; y < BG2VOFS_copy + height + 1; y += 8) {
-    int map_y = y - overworld_offset_base_y;
-    int row = (map_y & overworld_offset_mask_y) * 4;
-    int dst_y = ((y & 0x100) ? 0x800 : 0) + ((y & 0xf8) << 2);
-    for (int x = left; x < BG2HOFS_copy + 256 + side; x += 8) {
-      int map_x = (x >> 3) - overworld_offset_base_x;
-      int dst_x = ((x & 0x100) ? 0x400 : 0) + ((x & 0xf8) >> 3);
-      if ((unsigned)map_y >= overworld_offset_mask_y + 16u ||
-          (unsigned)map_x >= overworld_offset_mask_x + 2u) {
-        ring[dst_y + dst_x] = 0;
-        continue;
-      }
-      int tile = dung_bg2[row + ((map_x & overworld_offset_mask_x) >> 1)];
-      ring[dst_y + dst_x] = tile < 0xea8
-          ? map8[tile * 4 + ((map_y & 8) >> 2) + (map_x & 1)] : 0;
-    }
+// Viewport-relative marker positions for both players (bit0 = host, bit1 =
+// guest). Shared by the host overlay and the state frame it sends.
+static int RelativeMarkers(int16 xs[2], int16 ys[2]) {
+  int mask = 0;
+  if (host_sprite_visible) {
+    xs[0] = (int16)(link_x_coord - BG2HOFS_copy2);
+    ys[0] = (int16)(link_y_coord - BG2VOFS_copy2);
+    mask |= 1;
   }
-  return ring;
+  if (g_zenv.ppu->player2Count) {
+    xs[1] = (int16)guest_x;
+    ys[1] = (int16)guest_y;
+    mask |= 2;
+  }
+  return mask;
+}
+
+void Coop_CaptureWorldState(CoopWorldState *out) {
+  Ppu *ppu = g_zenv.ppu;
+  CoopState_Capture(ppu, g_zenv.dma, HDMAEN_copy, irq_flag, selectfile_var8, out);
+  // The PPU's side space belongs to the previous frame; derive the one this
+  // frame renders with so the guest shows the same columns.
+  int left, right, bottom;
+  ZeldaGetPpuSideSpace(&left, &right, &bottom);
+  out->extraLeftCur = (uint8)UintMin(left, (int)ppu->extraLeftRight);
+  out->extraRightCur = (uint8)UintMin(right, (int)ppu->extraLeftRight);
+  out->extraBottomCur = (uint8)UintMin(bottom, 16);
+  memcpy(out->hdmaTable, hdma_table_dynamic, sizeof(out->hdmaTable));
+  out->music_cmd = coop_audio_music;
+  out->sfx_ambient = coop_audio_ambient;
+  out->sfx1 = coop_audio_sfx1;
+  out->sfx2 = coop_audio_sfx2;
+  int16 xs[2] = { 0, 0 }, ys[2] = { 0, 0 };
+  out->markerMask = (uint8)(active && moved ? RelativeMarkers(xs, ys) : 0);
+  for (int i = 0; i < 2; i++) {
+    out->markerX[i] = xs[i];
+    out->markerY[i] = ys[i];
+  }
+  out->guest_x = (int16)guest_x;
+  out->guest_y = (int16)guest_y;
+  out->guest_anim = 0;
+  out->guest_dir = 0;
+}
+
+void Coop_ApplyWorldState(const CoopWorldState *ws) {
+  CoopState_Apply(ws, g_zenv.ppu, g_zenv.dma);
+  HDMAEN_copy = ws->hdma_en_copy;
+  irq_flag = ws->irq_latch;
+  selectfile_var8 = ws->bg3_irq_scroll;
+  memcpy(hdma_table_dynamic, ws->hdmaTable, sizeof(ws->hdmaTable));
+  // Audio commands are edges: keep the newest non-zero command until the NMI
+  // consumes it.
+  if (ws->music_cmd)
+    music_control = ws->music_cmd;
+  if (ws->sfx_ambient)
+    sound_effect_ambient = ws->sfx_ambient;
+  if (ws->sfx1)
+    sound_effect_1 = ws->sfx1;
+  if (ws->sfx2)
+    sound_effect_2 = ws->sfx2;
+  s_guest_marker_mask = ws->markerMask;
+  for (int i = 0; i < 2; i++) {
+    s_guest_marker_x[i] = ws->markerX[i];
+    s_guest_marker_y[i] = ws->markerY[i];
+  }
 }
 
 void Coop_LocalHud(uint16 *dst) {
@@ -618,14 +654,23 @@ void Coop_LocalHud(uint16 *dst) {
 }
 
 int Coop_GetMarkers(CoopMarker out[2], int width, int height) {
-  if (!active || !moved)
-    return 0;
+  int16 xs[2], ys[2];
+  int mask;
+  if (Coop_IsRenderOnlyGuest()) {
+    mask = s_guest_marker_mask;
+    memcpy(xs, s_guest_marker_x, sizeof(xs));
+    memcpy(ys, s_guest_marker_y, sizeof(ys));
+  } else {
+    if (!active || !moved)
+      return 0;
+    mask = RelativeMarkers(xs, ys);
+  }
   int count = 0;
   for (int i = 0; i < 2; i++) {
-    if (i ? !g_zenv.ppu->player2Count : !host_sprite_visible)
+    if (!(mask & (1 << i)))
       continue;
-    int x = (i ? guest_x : (int16)(link_x_coord - BG2HOFS_copy2)) + width / 2 - 120;
-    int y = (i ? guest_y : (int16)(link_y_coord - BG2VOFS_copy2)) - 10;
+    int x = xs[i] + width / 2 - 120;
+    int y = ys[i] - 10;
     out[count].x = IntMin(width - 5, IntMax(4, x));
     out[count].y = IntMin(height - 5, IntMax(0, y));
     out[count].color = i ? 0xff66cc66 : 0xffffddff;

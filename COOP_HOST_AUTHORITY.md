@@ -64,6 +64,15 @@ or reduced:
 
 Replace the two-way `ExchangeGameplay` with two independent one-way streams.
 
+Implemented packet kinds: `kPacket_Input` (guest → host: held buttons + input
+sequence, resent every ~16 ms while the guest waits), `kPacket_State`
+(host → guest: one chunk of a frame payload: `sequence` = frame seq, `total` =
+payload length, `features` = chunk offset), `kPacket_Resync` (guest → host:
+drop the mirrors and rebuild from zero). The host drains its queue
+non-blockingly every tick and streams one payload per frame after its NMI; the
+guest blocks for at least one complete frame per tick and then drains whatever
+else is queued so it applies every delta in order.
+
 ### 3.1 Guest → Host (upstream, ~60 Hz, ~12 B payload)
 
 ```c
@@ -78,6 +87,8 @@ typedef struct CoopGuestInput {
 - No position, no camera, no transition request.
 - Host derives the guest's movement from `buttons` in its own tick.
 - `loadout` is the guest's local equipment selection (see §6).
+- Phase 1 carries only `input` (held buttons) + `sequence` in `GamePacket`;
+  pressed edges and `loadout` arrive with the guest menu in Phase 3.
 
 ### 3.2 Host → Guest (downstream)
 
@@ -165,50 +176,86 @@ in:
 - HDMA channel 6/7 state is reduced to the fields `SimpleHdma_Init` reads
   (`aAdr, aBank, bAdr, mode, indBank, indirect`); `hdmaActive` is not carried
   because `dma_startDma(HDMAEN_copy, true)` derives it on the guest from
-  `hdma_en_copy`.
-- The three g_ram scalars (`irq_flag`, `selectfile_var8`, `hdma_en_copy`) are
-  carried in the struct; the guest frame loop writes them into g_ram before
-  rendering (`CoopState_Apply` does not touch g_ram).
+  `hdma_en_copy`. The *contents* of `hdma_table_dynamic` (g_ram+0x1DBA0, the
+  source behind 0x1b00/0x1be0/0x1bf0) travel as a changed-word delta; without
+  it the guest would render the host's HDMA effects (text boxes, mode-7 zoom)
+  from stale RAM.
+- The g_ram render scalars (`irq_latch` = `irq_flag`, `bg3_irq_scroll` =
+  `selectfile_var8`, `hdma_en_copy` = `HDMAEN_copy`) are carried in the struct;
+  the guest frame loop writes them into g_ram before rendering
+  (`CoopState_Apply` does not touch g_ram). The fields are named differently
+  from the g_ram macros because `variables.h` defines those as macros.
+- The side space (`extraLeftCur/RightCur/BottomCur`) is streamed instead of
+  being recomputed: the host derives it from g_ram at capture time (the PPU's
+  own copy is one frame stale) and the guest applies it verbatim and skips
+  `ConfigurePpuSideSpace()` in the shared traversal.
+- Audio commands the host NMI consumed (`music_control`, `sound_effect_*`) are
+  captured by the host NMI before it clears them and replayed by the guest's
+  audio NMI, so music and sound effects follow the host without a simulation.
+- Off-screen player markers travel as viewport-relative coordinates
+  (`markerMask` + per-player x/y); each device clamps them to its own window.
 - `CoopState_Apply` bumps `ppu->paletteVersion` only when `cgram` changed, so
   `PpuBeginDrawing` rebuilds its color/blend caches. Tile caches are per-frame
   (keyed by `tileCacheGen`), so VRAM deltas need no extra invalidation.
 - `brightness` changes are handled by `PpuBeginDrawing` itself.
 - `tick`/`seq` and the `guest_*` echo fields are caller-owned; capture leaves
-  them untouched.
+  them untouched. `Coop_CaptureWorldState` (`src/coop.c`) fills the g_ram
+  derived fields, the markers, the audio commands and the guest echo.
+- The player-2 sprite arrays are zeroed by capture when `player2Count == 0` so
+  two peers without a guest sprite hash identically (nothing is drawn from
+  them).
 
 ### 4.3 VRAM delta
 
 - Host keeps `uint16 vram_mirror[0x8000]` (what the guest last received).
 - Each frame diff `ppu->vram` against the mirror; emit runs
-  `{ uint16 offset, uint16 len, uint16 data[len] }` up to a per-frame byte cap.
-- On transition / join / cap overflow, send a full-VRAM burst (chunked through
-  the existing `kChunk` framing).
-- Reuse the renderer's existing dirty-atlas notion
-  (`PSP_TILE_RENDERER_SPEC` / `PspEnsure*Tile` stamps) as a guide, but the
-  authoritative diff lives in `coop_state.c`.
+  `{ uint16 offset, uint16 len, uint16 data[len] }` under a per-frame byte
+  budget (`CoopState_DiffVramBudget`). The mirror only advances for the runs
+  that were written, so a big change (room transition) drains over several
+  frames instead of one burst; runs are split at the budget boundary.
+- Join/resync baseline is the state at join (`CoopStateStream_SyncHost` after
+  the snapshot). A resync request (`kPacket_Resync`) makes the host drop its
+  mirrors (`CoopStateStream_ResetHost`): the next payload carries
+  `kCoopStateFlag_Resync`, the guest zeroes its VRAM/SRAM/state and the deltas
+  rebuild everything from zero.
 
 ### 4.4 SRAM delta
 
-- Host keeps `sram_mirror[8192]`, sends changed 32-byte blocks.
+- Host keeps `sram_mirror[8192]`, sends changed 32-byte blocks under the same
+  per-frame budget (`CoopState_DiffSramBudget`).
 - Guest applies to `g_zenv.sram`; the guest menu reads this mirror (§6).
 
 ### 4.5 Bandwidth budget (steady state, 60 Hz)
 
+Each host frame builds one payload (`CoopStateStream_Build`), sent as
+`kPacket_State` chunks of 1024 payload bytes:
+
+```
+16 B payload header { seq, state_len, vram_len, sram_len, flags, hash }
+CoopState frame   (CoopState_EncodeFrame)
+VRAM delta        (0..budget)
+SRAM delta        (0..budget, whatever the VRAM delta left over)
+```
+
 `CoopState_EncodeFrame`/`CoopState_DecodeFrame` (`CoopStateEncoder` holds the
 host mirrors) pack the per-frame `CoopWorldState` part:
 
-- Fixed part (scalars + `oam[0x110]` + empty CGRAM delta + player-2 flag):
-  **672 B**.
+- Fixed part (scalars + audio + markers + `oam[0x110]` + empty CGRAM/HDMA
+  deltas + player-2 flag): **690 B**.
 - CGRAM: changed-word delta stream (6 B per changed run word).
+- `hdma_table_dynamic`: changed-word delta stream (same format).
 - Player-2 pose: 1-byte flag; when changed adds **925 B** (count + OAM +
   tiles + sizes).
-- VRAM delta: 0 in steady state, bounded bursts (separate codec).
-- SRAM delta: 0 in steady state (separate codec).
+- VRAM + SRAM deltas share `kCoopState_DeltaBudget` (6144 B/frame); the whole
+  payload is capped at `kCoopState_MaxPayload` (8192 B).
+- `hash`: FNV-1a over the canonical (zero-mirror) encoding of the state frame
+  plus VRAM and SRAM — the guest recomputes it after applying and treats a
+  mismatch that outlives the delta drain (120 frames) as a broken stream.
 
-Steady state ≈ 672 B/frame (~40 KB/s). Still under the 1024 B `GamePacket`
-data area with ~350 B headroom for small CGRAM/VRAM/SRAM deltas; larger bursts
-(initial full VRAM, room transitions, full CGRAM) need chunking or a larger
-state-frame packet in Phase 1 (§12).
+Steady state ≈ 708 B/frame (header + 690 + two empty deltas) ≈ 42 KB/s, one
+packet. Room transitions spill into several packets/frames; the guest applies
+every frame in sequence (it drains queued state frames instead of skipping
+them) so a slower guest never loses a delta.
 
 ## 5. Guest movement authority + viewport clamp
 
@@ -260,32 +307,42 @@ guest clamp must not trap the guest in walls or doors.
 ClearOamBuffer();
 Coop_BeginPlayers();      // host: latch next guest input, no viewport swap
 Module_MainRouting();     // full sim + guest-player resolver (coop.c)
-Coop_EndPlayers();        // prepare player2 sprites, capture CoopWorldState + deltas
+Coop_EndPlayers();        // prepare player2 sprites
 NMI_PrepareSprites();
+Interrupt_NMI();          // consumes audio commands, WritePpuRegisters
+Coop_HostSendState();     // capture + send this frame's state (Phase 1)
 ```
+
+Sending after the NMI means the streamed frame is exactly the frame the host
+draws next, so host and guest agree on frame `tick` without prediction. The
+host's `Coop_Frame` is non-blocking: it drains the guest's `kPacket_Input` /
+`kPacket_Resync` packets and accepts a join at a safe point.
 
 ### Guest
 
 ```
-// No Module_MainRouting.
-Coop_ApplyWorldState();   // copy streamed PPU regs/OAM/CGRAM + VRAM/SRAM deltas
-                          // into g_zenv.ppu and g_zenv.sram
+Coop_Frame();             // send input, block for state, Coop_ApplyWorldState()
+// ZeldaRunFrame: no Module_MainRouting, no NMI uploads/register writes; only
+// the audio part of Interrupt_NMI runs (streamed music/SFX commands).
 ```
 
 `NMI_PrepareSprites()` is not run on the guest; the streamed `ppu->oam` is
 already final. The guest render path is unchanged — `DrawPpuFrameWithPerf`
-(`src/main.c:150`) reads `g_zenv.ppu` and draws the identical frame.
+(`src/main.c:150`) reads `g_zenv.ppu` and draws the identical frame. The
+`ConfigurePpuSideSpace()` step of the shared traversal is skipped on the guest;
+the host's side space is streamed instead.
 
 ### `src/main.c:700-752`
 
-- Replace `Coop_Frame(&synced)` with `Coop_NetFrame(&input)`: guest sends
-  `CoopGuestInput`, host sends `CoopWorldState` + deltas. Drop the lockstep
-  `inputs = synced` override. Keep `ZeldaRunFrame(inputs)` and the perf logging.
+- `Coop_Frame(&input)` no longer rewrites the guest's input: the host uses its
+  own input and the guest's arrives upstream as `kPacket_Input`. Keep
+  `ZeldaRunFrame(inputs)` and the perf logging.
 
 ### `src/nmi.c:147-148, 212-213`
 
 - `Coop_LatchInput`: host only (guest input travels on its own stream).
-- `Coop_LocalHud`: guest overlays its own equipment icon from `loadout`.
+- `Coop_LocalHud`: guest overlays its own equipment icon from `loadout`
+  (not implemented yet: until Phase 3 the guest shows the host's HUD item).
 
 ## 8. Removals summary
 
@@ -346,6 +403,24 @@ up automatically by the wildcard build (`Makefile:2`).
 - **Phase 1 — guest render-only.** Host captures + sends the state frame; guest
   applies it and skips `Module_MainRouting`. Keep host-side guest-movement
   resolution and transition authority. Validate with `tests/coop.sh`.
+  - **Done:** `Coop_IsRenderOnlyGuest()` gates the guest frame loop
+    (`ZeldaRunFrameInternal` / `ZeldaRunFrame`, `Interrupt_NMI`,
+    `ZeldaDrawPpuFrameWithCallback`): the guest runs no simulation, no NMI
+    uploads and no register writes, only the audio NMI with the host's streamed
+    music/SFX commands, then renders the applied state. The lockstep exchange is
+    gone: `kPacket_Input` upstream (input + sequence, resent while waiting),
+    `kPacket_State` downstream (chunked payload, one per host frame),
+    `kPacket_Resync` for a rebuild from zero. The host streams after its NMI, so
+    guest frame `tick` == host frame `tick`. `Coop_PrepareOverworldView` is
+    removed: both peers render the one camera from the host's VRAM.
+    `tests/coop.c`/`coop.sh` now hash the rendered pixels of each frame on both
+    peers and compare them per state tick (plus snapshot retransmit drops, the
+    guest's SRAM isolation, host-side guest movement and a host-initiated
+    dungeon → overworld transition).
+  - **Deliberately not done yet:** the guest still shares the host's camera
+    through `Coop_MoveGuest` (guest camera scroll, guest-initiated transition
+    paths, shared-menu handoff) — that is Phase 2/3. The guest's own HUD item
+    and private menu are Phase 3.
 - **Phase 2 — movement resolver + clamp.** Host resolves guest movement from
   `coop_guest_input` with the viewport clamp; remove guest transition paths
   (`dungeon.c`/`overworld.c`); delete `Coop_MoveGuest`'s camera/scroll/menu.
@@ -357,17 +432,27 @@ up automatically by the wildcard build (`Makefile:2`).
 
 ## 12. Risks / open items
 
-- **VRAM delta bandwidth** on real PSP Ad Hoc: cap bytes/frame, fall back to a
-  full burst on overflow; verify on hardware.
-- **State-frame framing**: the fixed `CoopWorldState` frame is 672 B and the
-  `GamePacket` data area is 1024 B, so steady state fits. Full-VRAM bursts,
-  room transitions and full-CGRAM updates exceed one packet — Phase 1 must
-  chunk the frame or give state frames a larger packet kind (reusing the
-  `kChunk`/sequence scaffolding from the snapshot transfer).
-- **Renderer dependencies beyond `ppu`**: the shared traversal also needs HDMA
-  ch6/7 tables, `HDMAEN_copy`, `irq_flag`, `selectfile_var8`. These are now
-  captured in `CoopWorldState` (§4.2); still confirm the set end-to-end by
-  diffing a host vs guest rendered frame in Phase 1.
+- **VRAM delta bandwidth** on real PSP Ad Hoc: the per-frame delta budget
+  (`kCoopState_DeltaBudget`, 6144 B) is a guess; verify on hardware. A room
+  transition drains over several frames, so the guest briefly lags the host
+  (measured as "transitional" frames in the test); raise the budget or add a
+  bulk transfer if the lag is visible.
+- **State-frame framing**: the fixed `CoopWorldState` frame is 690 B and the
+  `GamePacket` data area is 1024 B, so steady state fits one packet. Payloads
+  are chunked (`kPacket_State`, 1024 payload bytes per chunk, reassembled by
+  `off`/`total`) so CGRAM/HDMA deltas, the player-2 block and VRAM/SRAM bursts
+  can exceed a single packet.
+- **Per-frame hash cost**: `CoopState_Hash` re-encodes the state canonically
+  and hashes 64 KB VRAM + 8 KB SRAM on both peers every frame (~0.2-0.5 ms on
+  PSP by estimate). It is the parity/resync signal; optimize (incremental
+  hashing) or gate it behind a flag if profiling shows it matters.
+- **Renderer dependencies beyond `ppu`**: the shared traversal also reads HDMA
+  ch6/7 channel state, `hdma_table_dynamic` contents, `HDMAEN_copy`,
+  `irq_flag`, `selectfile_var8`, the side space and the marker coordinates.
+  All of these are now in the state frame (§4.2) and the host/guest pixel-hash
+  comparison in `tests/coop.sh` covers them end-to-end for the Linux software
+  renderer. The PSP GE renderer consumes the same `Ppu` struct, but its output
+  has not been compared on hardware yet.
 - **Guest menu extraction**: choose option A (extract existing menu drawing) vs
   B (lightweight local menu) in Phase 3.
 - **Clamp edge cases**: dungeon doorways, stairs, pits, and moving host camera;

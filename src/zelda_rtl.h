@@ -58,6 +58,9 @@ void ZeldaDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags);
 typedef void (*ZeldaPpuLineCallback)(void *ctx, struct Ppu *ppu, int line);
 void ZeldaDrawPpuFrameWithCallback(uint8 *pixel_buffer, size_t pitch, uint32 render_flags,
                                    ZeldaPpuLineCallback callback, void *ctx);
+// Extra columns/rows the PPU renders outside the 256x224 viewport for the
+// current camera and room (before clamping to ppu->extraLeftRight).
+void ZeldaGetPpuSideSpace(int *extra_left, int *extra_right, int *extra_bottom);
 void ZeldaRunFrameInternal(uint16 input, int run_what);
 bool ZeldaRunFrame(int input_state);
 void LoadSongBank(const uint8 *p);

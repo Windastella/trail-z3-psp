@@ -108,6 +108,14 @@ void WritePpuRegisters() {
 }
 
 static void Interrupt_NMI_AudioParts_Locked() {
+  if (coop_role == kSessionRole_Host) {
+    // The guest never simulates; mirror the commands this NMI is about to
+    // consume so it plays the same music and sound effects.
+    coop_audio_music = music_control;
+    coop_audio_ambient = sound_effect_ambient;
+    coop_audio_sfx1 = sound_effect_1;
+    coop_audio_sfx2 = sound_effect_2;
+  }
   if (music_control == 0) {
 //    if (zelda_apu_read(APUI00) == last_music_control)
 //      zelda_apu_write(APUI00, 0);
@@ -139,6 +147,12 @@ static void Interrupt_NMI_AudioParts_Locked() {
 void Interrupt_NMI(uint16 joypad_input) {  // 8080c9
 
   Interrupt_NMI_AudioParts_Locked();
+
+  if (Coop_IsRenderOnlyGuest()) {
+    // The guest's PPU/VRAM state is streamed from the host; running the NMI
+    // uploads or register writes here would overwrite it.
+    return;
+  }
 
   if (!nmi_boolean) {
     nmi_boolean = true;

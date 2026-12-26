@@ -140,9 +140,10 @@ static void SimpleHdma_DoLine(SimpleHdma *c) {
   c->rep_count--;
 }
 
-static void ConfigurePpuSideSpace() {
-  // Let PPU impl know about the maximum allowed extra space on the sides and bottom
-  int extra_right = 0, extra_left = 0, extra_bottom = 0;
+// Extra columns/rows the PPU may render outside the 256x224 viewport for the
+// current camera and room.
+static void ComputePpuSideSpace(int *extra_left, int *extra_right, int *extra_bottom) {
+  int extra_right_v = 0, extra_left_v = 0, extra_bottom_v = 0;
 //  printf("main %d, sub %d  (%d, %d, %d)\n", main_module_index, submodule_index, BG2HOFS_copy2, room_bounds_x.v[2 | (quadrant_fullsize_x >> 1)], quadrant_fullsize_x >> 1);
   int mod = main_module_index;
   if (mod == 14)
@@ -150,28 +151,41 @@ static void ConfigurePpuSideSpace() {
   if (mod == 9) {
     if (main_module_index == 14 && submodule_index == 7 && overworld_map_state >= 4) {
       // World map
-      extra_left = kPpuExtraLeftRight, extra_right = kPpuExtraLeftRight;
-      extra_bottom = 16;
+      extra_left_v = kPpuExtraLeftRight, extra_right_v = kPpuExtraLeftRight;
+      extra_bottom_v = 16;
     } else {
       // outdoors
-      extra_left = BG2HOFS_copy2 - ow_scroll_vars0.xstart;
-      extra_right = ow_scroll_vars0.xend - BG2HOFS_copy2;
-      extra_bottom = ow_scroll_vars0.yend - BG2VOFS_copy2;
+      extra_left_v = BG2HOFS_copy2 - ow_scroll_vars0.xstart;
+      extra_right_v = ow_scroll_vars0.xend - BG2HOFS_copy2;
+      extra_bottom_v = ow_scroll_vars0.yend - BG2VOFS_copy2;
     }
   } else if (mod == 7) {
     // indoors, except when the light cone is in use
     if (!(hdr_dungeon_dark_with_lantern && TS_copy != 0)) {
       int qm = quadrant_fullsize_x >> 1;
-      extra_left = IntMax(BG2HOFS_copy2 - room_bounds_x.v[qm], 0);
-      extra_right = IntMax(room_bounds_x.v[qm + 2] - BG2HOFS_copy2, 0);
+      extra_left_v = IntMax(BG2HOFS_copy2 - room_bounds_x.v[qm], 0);
+      extra_right_v = IntMax(room_bounds_x.v[qm + 2] - BG2HOFS_copy2, 0);
     }
 
     int qy = quadrant_fullsize_y >> 1;
-    extra_bottom = IntMax(room_bounds_y.v[qy + 2] - BG2VOFS_copy2, 0);
+    extra_bottom_v = IntMax(room_bounds_y.v[qy + 2] - BG2VOFS_copy2, 0);
   } else if (mod == 20 || mod == 0 || mod == 1) {
-    extra_left = kPpuExtraLeftRight, extra_right = kPpuExtraLeftRight;
-    extra_bottom = 16;
+    extra_left_v = kPpuExtraLeftRight, extra_right_v = kPpuExtraLeftRight;
+    extra_bottom_v = 16;
   }
+  *extra_left = extra_left_v;
+  *extra_right = extra_right_v;
+  *extra_bottom = extra_bottom_v;
+}
+
+void ZeldaGetPpuSideSpace(int *extra_left, int *extra_right, int *extra_bottom) {
+  ComputePpuSideSpace(extra_left, extra_right, extra_bottom);
+}
+
+static void ConfigurePpuSideSpace() {
+  // Let PPU impl know about the maximum allowed extra space on the sides and bottom
+  int extra_left, extra_right, extra_bottom;
+  ComputePpuSideSpace(&extra_left, &extra_right, &extra_bottom);
   PpuSetExtraSideSpace(g_zenv.ppu, extra_left, extra_right, extra_bottom);
 }
 
@@ -203,7 +217,8 @@ void ZeldaDrawPpuFrameWithCallback(uint8 *pixel_buffer, size_t pitch, uint32 ren
       PpuSetMode7PerspectiveCorrection(g_zenv.ppu, 0, 0);
   }
 
-  if (g_zenv.ppu->extraLeftRight != 0 || render_flags & kPpuRenderFlags_Height240)
+  if ((g_zenv.ppu->extraLeftRight != 0 || render_flags & kPpuRenderFlags_Height240) &&
+      !Coop_IsRenderOnlyGuest())
     ConfigurePpuSideSpace();
 
   int height = render_flags & kPpuRenderFlags_Height240 ? 240 : 224;
@@ -301,6 +316,13 @@ static void ZeldaRunPolyLoop() {
 }
 
 void ZeldaRunFrameInternal(uint16 input, int run_what) {
+  if (Coop_IsRenderOnlyGuest()) {
+    // Host-authoritative co-op: the guest renders the streamed PPU state and
+    // only replays the host's audio commands. Interrupt_NMI returns right
+    // after the audio part for this role (no uploads, no register writes).
+    Interrupt_NMI(input);
+    return;
+  }
   if (animated_tile_data_src == 0)
     ZeldaInitializationCode();
 
@@ -309,6 +331,8 @@ void ZeldaRunFrameInternal(uint16 input, int run_what) {
   if (run_what & 1)
     ZeldaRunGameLoop();
   Interrupt_NMI(input);
+  if (coop_role == kSessionRole_Host)
+    Coop_HostSendState();
 }
 
 
@@ -703,6 +727,14 @@ int InputStateReadFromFile() {
 #endif
 
 bool ZeldaRunFrame(int inputs) {
+  if (Coop_IsRenderOnlyGuest()) {
+    // No simulation and no replay recording on the guest; the streamed render
+    // state was applied by Coop_Frame() before this call.
+    frame_ctr_dbg++;
+    ZeldaRunFrameInternal(inputs, 1);
+    ZeldaPushApuState();
+    return false;
+  }
 
   // Avoid up/down and left/right from being pressed at the same time
   if ((inputs & 0x30) == 0x30) inputs ^= 0x30;

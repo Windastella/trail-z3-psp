@@ -106,7 +106,7 @@ int CoopState_ApplySram(uint8 *dst, const uint8 *in, int len) {
 }
 
 void CoopState_Capture(const Ppu *ppu, const Dma *dma,
-                       uint8 hdma_en_copy, uint8 irq_flag, uint16 selectfile_var8,
+                       uint8 hdma_en_copy, uint8 irq_latch, uint16 bg3_irq_scroll,
                        CoopWorldState *out) {
   out->screenEnabled[0] = ppu->screenEnabled[0];
   out->screenEnabled[1] = ppu->screenEnabled[1];
@@ -144,8 +144,11 @@ void CoopState_Capture(const Ppu *ppu, const Dma *dma,
   out->m7yFlip = ppu->m7yFlip ? 1 : 0;
   out->extraLeftRight = ppu->extraLeftRight;
   out->renderFlags = ppu->renderFlags;
-  out->irq_flag = irq_flag;
-  out->selectfile_var8 = selectfile_var8;
+  out->extraLeftCur = ppu->extraLeftCur;
+  out->extraRightCur = ppu->extraRightCur;
+  out->extraBottomCur = ppu->extraBottomCur;
+  out->irq_latch = irq_latch;
+  out->bg3_irq_scroll = bg3_irq_scroll;
   out->hdma_en_copy = hdma_en_copy;
   for (int i = 0; i < 2; i++) {
     const DmaChannel *dc = &dma->channel[6 + i];
@@ -160,9 +163,17 @@ void CoopState_Capture(const Ppu *ppu, const Dma *dma,
   memcpy(out->oam, ppu->oam, sizeof(out->oam));
   memcpy(out->cgram, ppu->cgram, sizeof(out->cgram));
   out->player2Count = (uint8)ppu->player2Count;
-  memcpy(out->player2Oam, ppu->player2Oam, sizeof(out->player2Oam));
-  memcpy(out->player2Tiles, ppu->player2Tiles, sizeof(out->player2Tiles));
-  memcpy(out->player2Sizes, ppu->player2Sizes, sizeof(out->player2Sizes));
+  if (out->player2Count) {
+    memcpy(out->player2Oam, ppu->player2Oam, sizeof(out->player2Oam));
+    memcpy(out->player2Tiles, ppu->player2Tiles, sizeof(out->player2Tiles));
+    memcpy(out->player2Sizes, ppu->player2Sizes, sizeof(out->player2Sizes));
+  } else {
+    // Nothing is drawn from the player-2 arrays, so keep them canonical: two
+    // peers with no guest sprite then hash identically.
+    memset(out->player2Oam, 0, sizeof(out->player2Oam));
+    memset(out->player2Tiles, 0, sizeof(out->player2Tiles));
+    memset(out->player2Sizes, 0, sizeof(out->player2Sizes));
+  }
 }
 
 void CoopState_Apply(const CoopWorldState *in, Ppu *ppu, Dma *dma) {
@@ -204,6 +215,9 @@ void CoopState_Apply(const CoopWorldState *in, Ppu *ppu, Dma *dma) {
   ppu->m7yFlip = in->m7yFlip != 0;
   ppu->extraLeftRight = in->extraLeftRight;
   ppu->renderFlags = in->renderFlags;
+  ppu->extraLeftCur = in->extraLeftCur;
+  ppu->extraRightCur = in->extraRightCur;
+  ppu->extraBottomCur = in->extraBottomCur;
   memcpy(ppu->oam, in->oam, sizeof(in->oam));
   if (cgram_changed) {
     memcpy(ppu->cgram, in->cgram, sizeof(in->cgram));
@@ -284,6 +298,16 @@ static bool RBytes(Rd *r, void *dst, size_t n) {
   return true;
 }
 
+void CoopState_SyncEncoder(CoopStateEncoder *enc, const CoopWorldState *in) {
+  memcpy(enc->cgram, in->cgram, sizeof(enc->cgram));
+  memcpy(enc->hdmaTable, in->hdmaTable, sizeof(enc->hdmaTable));
+  enc->player2Count = in->player2Count;
+  memcpy(enc->player2Oam, in->player2Oam, sizeof(enc->player2Oam));
+  memcpy(enc->player2Tiles, in->player2Tiles, sizeof(enc->player2Tiles));
+  memcpy(enc->player2Sizes, in->player2Sizes, sizeof(enc->player2Sizes));
+  enc->initialized = true;
+}
+
 int CoopState_EncodeFrame(CoopStateEncoder *enc, const CoopWorldState *in,
                           uint8 *out, int cap) {
   Wr w = { out, out + cap };
@@ -337,8 +361,20 @@ int CoopState_EncodeFrame(CoopStateEncoder *enc, const CoopWorldState *in,
   ok &= W8(&w, in->m7yFlip);
   ok &= W8(&w, in->extraLeftRight);
   ok &= W8(&w, in->renderFlags);
-  ok &= W8(&w, in->irq_flag);
-  ok &= W16(&w, in->selectfile_var8);
+  ok &= W8(&w, in->extraLeftCur);
+  ok &= W8(&w, in->extraRightCur);
+  ok &= W8(&w, in->extraBottomCur);
+  ok &= W8(&w, in->music_cmd);
+  ok &= W8(&w, in->sfx_ambient);
+  ok &= W8(&w, in->sfx1);
+  ok &= W8(&w, in->sfx2);
+  ok &= W8(&w, in->markerMask);
+  ok &= W16(&w, (uint16)in->markerX[0]);
+  ok &= W16(&w, (uint16)in->markerX[1]);
+  ok &= W16(&w, (uint16)in->markerY[0]);
+  ok &= W16(&w, (uint16)in->markerY[1]);
+  ok &= W8(&w, in->irq_latch);
+  ok &= W16(&w, in->bg3_irq_scroll);
   ok &= W8(&w, in->hdma_en_copy);
   for (int i = 0; i < 2; i++) {
     ok &= W16(&w, in->hdma[i].aAdr);
@@ -358,6 +394,13 @@ int CoopState_EncodeFrame(CoopStateEncoder *enc, const CoopWorldState *in,
     return -1;
   w.p += cg;
 
+  // Dynamic HDMA table changed-word delta against the encoder mirror.
+  int hd = DiffWords(in->hdmaTable, enc->hdmaTable, kCoopState_HdmaTableWords,
+                     w.p, (int)(w.end - w.p));
+  if (hd < 0)
+    return -1;
+  w.p += hd;
+
   // Player-2 pose: sent only when it changed (or on the first frame).
   bool p2_changed = !enc->initialized ||
       enc->player2Count != in->player2Count ||
@@ -376,6 +419,7 @@ int CoopState_EncodeFrame(CoopStateEncoder *enc, const CoopWorldState *in,
 
   // Commit mirrors only after the whole frame encoded successfully.
   memcpy(enc->cgram, in->cgram, sizeof(enc->cgram));
+  memcpy(enc->hdmaTable, in->hdmaTable, sizeof(enc->hdmaTable));
   if (p2_changed) {
     enc->player2Count = in->player2Count;
     memcpy(enc->player2Oam, in->player2Oam, sizeof(enc->player2Oam));
@@ -446,8 +490,24 @@ int CoopState_DecodeFrame(const uint8 *in, int len, CoopWorldState *out) {
   ok &= R8(&r, &out->m7yFlip);
   ok &= R8(&r, &out->extraLeftRight);
   ok &= R8(&r, &out->renderFlags);
-  ok &= R8(&r, &out->irq_flag);
-  ok &= R16(&r, &out->selectfile_var8);
+  ok &= R8(&r, &out->extraLeftCur);
+  ok &= R8(&r, &out->extraRightCur);
+  ok &= R8(&r, &out->extraBottomCur);
+  ok &= R8(&r, &out->music_cmd);
+  ok &= R8(&r, &out->sfx_ambient);
+  ok &= R8(&r, &out->sfx1);
+  ok &= R8(&r, &out->sfx2);
+  ok &= R8(&r, &out->markerMask);
+  ok &= R16(&r, &t16);
+  out->markerX[0] = (int16)t16;
+  ok &= R16(&r, &t16);
+  out->markerX[1] = (int16)t16;
+  ok &= R16(&r, &t16);
+  out->markerY[0] = (int16)t16;
+  ok &= R16(&r, &t16);
+  out->markerY[1] = (int16)t16;
+  ok &= R8(&r, &out->irq_latch);
+  ok &= R16(&r, &out->bg3_irq_scroll);
   ok &= R8(&r, &out->hdma_en_copy);
   for (int i = 0; i < 2; i++) {
     ok &= R16(&r, &out->hdma[i].aAdr);
@@ -475,6 +535,19 @@ int CoopState_DecodeFrame(const uint8 *in, int len, CoopWorldState *out) {
       return -1;
   }
 
+  // HDMA table delta patched onto the previous table held by `out`.
+  if (!R16(&r, &runs))
+    return -1;
+  for (int k = 0; k < runs; k++) {
+    uint16 off = 0, n = 0;
+    if (!R16(&r, &off) || !R16(&r, &n))
+      return -1;
+    if (n == 0 || off + n > kCoopState_HdmaTableWords)
+      return -1;
+    if (!RBytes(&r, out->hdmaTable + off, (size_t)n * 2))
+      return -1;
+  }
+
   // Player-2 pose, present only when it changed.
   uint8 p2_changed = 0;
   if (!R8(&r, &p2_changed))
@@ -488,3 +561,181 @@ int CoopState_DecodeFrame(const uint8 *in, int len, CoopWorldState *out) {
   }
   return (int)(r.p - in);
 }
+
+int CoopState_DiffVramBudget(const uint16 *cur, uint16 *mirror, uint8 *out, int cap) {
+  if (cap < 8)
+    return -1;
+  int pos = 2;  // reserve run_count
+  int runs = 0;
+  for (int i = 0; i < kCoopState_VramWords; ) {
+    if (cur[i] == mirror[i]) {
+      i++;
+      continue;
+    }
+    int start = i, len = 0;
+    while (start + len < kCoopState_VramWords && cur[start + len] != mirror[start + len])
+      len++;
+    int room = (cap - pos - 4) / 2;
+    if (room <= 0)
+      break;
+    if (len > room)
+      len = room;
+    Put16(out + pos, (uint16)start);
+    Put16(out + pos + 2, (uint16)len);
+    memcpy(out + pos + 4, cur + start, (size_t)len * 2);
+    memcpy(mirror + start, cur + start, (size_t)len * 2);
+    pos += 4 + len * 2;
+    runs++;
+    i = start + len;
+  }
+  Put16(out, (uint16)runs);
+  return pos;
+}
+
+int CoopState_DiffSramBudget(const uint8 *cur, uint8 *mirror, uint8 *out, int cap) {
+  if (cap < 2)
+    return -1;
+  int pos = 2;  // reserve block_count
+  int blocks = 0;
+  int total = kCoopState_SramBytes / kCoopState_SramBlock;
+  for (int b = 0; b < total; b++) {
+    const uint8 *c = cur + b * kCoopState_SramBlock;
+    uint8 *m = mirror + b * kCoopState_SramBlock;
+    if (memcmp(c, m, kCoopState_SramBlock) == 0)
+      continue;
+    if (pos + 1 + kCoopState_SramBlock > cap)
+      break;
+    out[pos] = (uint8)b;
+    memcpy(out + pos + 1, c, kCoopState_SramBlock);
+    memcpy(m, c, kCoopState_SramBlock);
+    pos += 1 + kCoopState_SramBlock;
+    blocks++;
+  }
+  Put16(out, (uint16)blocks);
+  return pos;
+}
+
+static uint32 HashWords(uint32 h, const uint16 *p, int n) {
+  for (int i = 0; i < n; i++) {
+    uint16 v = p[i];
+    h = (h ^ (v & 0xff)) * 16777619u;
+    h = (h ^ (v >> 8)) * 16777619u;
+  }
+  return h;
+}
+
+uint32 CoopState_Hash(const CoopWorldState *ws, const uint16 *vram, const uint8 *sram) {
+  // Canonical encoding: a zeroed encoder sends every nonzero CGRAM/HDMA word
+  // and the full player-2 block, so the result depends only on `ws`.
+  static CoopStateEncoder scratch_enc;
+  static uint8 scratch[kCoopState_MaxPayload];
+  memset(&scratch_enc, 0, sizeof(scratch_enc));
+  int n = CoopState_EncodeFrame(&scratch_enc, ws, scratch, (int)sizeof(scratch));
+  uint32 h = 2166136261u;
+  for (int i = 0; i < n; i++)
+    h = (h ^ scratch[i]) * 16777619u;
+  h = HashWords(h, vram, kCoopState_VramWords);
+  for (int i = 0; i < kCoopState_SramBytes; i++)
+    h = (h ^ sram[i]) * 16777619u;
+  return h;
+}
+
+
+void CoopStateStream_SyncHost(CoopStateStream *s, const CoopWorldState *ws,
+                              const uint16 *vram, const uint8 *sram) {
+  CoopState_SyncEncoder(&s->enc, ws);
+  memcpy(s->vram, vram, sizeof(s->vram));
+  memcpy(s->sram, sram, sizeof(s->sram));
+  s->seq = 0;
+  s->resync = false;
+}
+
+void CoopStateStream_ResetHost(CoopStateStream *s) {
+  memset(&s->enc, 0, sizeof(s->enc));
+  memset(s->vram, 0, sizeof(s->vram));
+  memset(s->sram, 0, sizeof(s->sram));
+  s->resync = true;
+}
+
+int CoopStateStream_Build(CoopStateStream *s, CoopWorldState *ws,
+                          const uint16 *vram, const uint8 *sram,
+                          uint8 *out, int cap) {
+  if (cap < kCoopState_PayloadHeader + 8)
+    return -1;
+  ws->seq = ++s->seq;
+  int pos = kCoopState_PayloadHeader;
+  int n = CoopState_EncodeFrame(&s->enc, ws, out + pos, cap - pos);
+  if (n < 0)
+    return -1;
+  int state_len = n;
+  pos += n;
+
+  int budget = IntMin(cap - pos, kCoopState_DeltaBudget);
+  int vram_len = 0;
+  if (budget >= 8) {
+    vram_len = CoopState_DiffVramBudget(vram, s->vram, out + pos, budget);
+    if (vram_len < 0)
+      return -1;
+    pos += vram_len;
+    budget = IntMin(cap - pos, kCoopState_DeltaBudget - vram_len);
+  }
+  int sram_len = 0;
+  if (budget >= 2) {
+    sram_len = CoopState_DiffSramBudget(sram, s->sram, out + pos, budget);
+    if (sram_len < 0)
+      return -1;
+    pos += sram_len;
+  }
+
+  uint16 flags = s->resync ? kCoopStateFlag_Resync : 0;
+  s->resync = false;
+  uint32 hash = CoopState_Hash(ws, vram, sram);
+  Put16(out + 4, (uint16)state_len);
+  Put16(out + 6, (uint16)vram_len);
+  Put16(out + 8, (uint16)sram_len);
+  Put16(out + 10, flags);
+  memcpy(out + 0, &ws->seq, 4);
+  memcpy(out + 12, &hash, 4);
+  return pos;
+}
+
+bool CoopState_ParseHeader(const uint8 *payload, int len, CoopStateFrame *out) {
+  if (len < kCoopState_PayloadHeader)
+    return false;
+  memcpy(&out->seq, payload + 0, 4);
+  out->state_len = Get16(payload + 4);
+  out->vram_len = Get16(payload + 6);
+  out->sram_len = Get16(payload + 8);
+  out->flags = Get16(payload + 10);
+  memcpy(&out->hash, payload + 12, 4);
+  return (int)out->state_len + (int)out->vram_len + (int)out->sram_len <=
+         len - kCoopState_PayloadHeader;
+}
+
+int CoopStateStream_Apply(const uint8 *payload, int len, const CoopStateFrame *frame,
+                          CoopWorldState *ws, uint16 *vram, uint8 *sram,
+                          bool *matched) {
+  int pos = kCoopState_PayloadHeader;
+  int n = CoopState_DecodeFrame(payload + pos, frame->state_len, ws);
+  if (n < 0 || n != frame->state_len)
+    return -1;
+  pos += frame->state_len;
+  if (frame->vram_len) {
+    if (frame->vram_len < 2 || pos + frame->vram_len > len)
+      return -1;
+    if (CoopState_ApplyVram(vram, payload + pos, frame->vram_len) != frame->vram_len)
+      return -1;
+    pos += frame->vram_len;
+  }
+  if (frame->sram_len) {
+    if (frame->sram_len < 2 || pos + frame->sram_len > len)
+      return -1;
+    if (CoopState_ApplySram(sram, payload + pos, frame->sram_len) != frame->sram_len)
+      return -1;
+    pos += frame->sram_len;
+  }
+  if (matched)
+    *matched = CoopState_Hash(ws, vram, sram) == frame->hash;
+  return pos;
+}
+
