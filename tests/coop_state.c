@@ -85,8 +85,14 @@ int main(void) {
   a.room_ctx.palette_swap = 1;
   a.room_ctx.hud_pal = 4;
   a.room_ctx.entrance = 0x2b;
+  a.room_ctx.entrance_pos = 0x816;
+  a.room_ctx.patch_count = 2;
+  a.room_ctx.patch_addr[0] = 0x816;
+  a.room_ctx.patch_value[0] = 0xda4;
+  a.room_ctx.patch_addr[1] = 0x818;
+  a.room_ctx.patch_value[1] = 0xda6;
   int n2 = CoopPos_Encode(&a, buf, (int)sizeof(buf));
-  assert(n2 == n + 13);
+  assert(n2 == n + 13 + 3 + 8);  // + entrance_pos, patch_count, 2 patches
   memset(&b, 0, sizeof(b));
   assert(CoopPos_Decode(buf, n2, &b) == n2);
   assert(memcmp(&a, &b, sizeof(a)) == 0);

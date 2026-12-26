@@ -155,21 +155,36 @@ bits) plus the `link_dma_*` inputs that select Link's tile graphics
 (`NMI_PreparePlayerGraphics`), so each device picks the same tiles from its own
 `kLinkGraphics`.
 
-### 4.2 Room context (`CoopRoomCtx`, room change only, 13 B)
+### 4.2 Room context (`CoopRoomCtx`, room change only)
 
 `room, module, submodule, floor, palace, main_theme, quadrant_size, doorway,
-flags (lights out / dark lantern), palette_swap, hud_pal, entrance`.
+flags (lights out / dark lantern), palette_swap, hud_pal, entrance,
+entrance_pos (ow_entrance_value), patch_count + up to 48 (addr, value) map16
+patches` (about 16 B for a dungeon room, up to ~210 B in the overworld when the
+screen has memorized changes).
 
 Sent once per room so the guest can rebuild that room locally; it is the only
-"map state" on the wire and it is far smaller than the room's tile data.
+"map state" on the wire and it is far smaller than the room's tile data. The
+patches are the host's `memorized_tile_addr/value` (opened doors, destroyed
+rocks, event overlays, the dungeon-exit tile).
 
 ### 4.3 Guest renderer (`src/coop_render.c`)
 
-- **Room change** (`CoopRoomCtx` arrives): run the game's own room loader on the
-  guest: `Dungeon_LoadAndDrawRoom()` (header + tilemap + the four BG1/BG2
-  quadrant uploads straight into the guest's VRAM), `DecompressAnimatedDungeonTiles`,
-  `InitializeTilesets()` (CHR from the room's tileset themes), `Dungeon_LoadPalettes()`
-  (palette into CGRAM). No entity spawns.
+- **Room change** (`CoopRoomCtx` arrives): run the game's own loader on the
+  guest. Dungeons (module 7): `Dungeon_LoadAndDrawRoom()` (header + tilemap +
+  the four BG1/BG2 quadrant uploads straight into the guest's VRAM),
+  `DecompressAnimatedDungeonTiles`, `InitializeTilesets()` (CHR from the room's
+  tileset themes), `Dungeon_LoadPalettes()` (palette into CGRAM). Overworld
+  (module 9/11): `Overworld_LoadGFXAndScreenSize()`,
+  `DecompressAnimatedOverworldTiles`, `InitializeTilesets()`,
+  `OverworldLoadScreensPaletteSet()`, `Overworld_LoadPalettes()`,
+  `Palette_SetOwBgColor()`, `Overworld_LoadPalettesInner()`,
+  `Overworld_DrawQuadrantsAndOverlays()` (map16 from ROM + the entrance tile and
+  overlay tweaks), then the memorized map16 patches from the room context. No
+  entity spawns.
+- **Overworld ring**: `BuildOverworldRing()` rebuilds the visible part of the
+  BG2 64x64 ring from the screen's map16 data + palette for the streamed camera
+  every frame (the host streams columns into its ring as it scrolls).
 - **Every frame** (`CoopRender_ApplyPos`): write the streamed background PPU
   registers with `zelda_ppu_write` (TM/TS/BGMODE/MOSAIC/INIDISP/CGWSEL/CGADSUB/
   COLDATA/BG1SC..BG4SC/BG1..2 HOFS/VOFS), side space, the animated-tile phase
@@ -185,14 +200,16 @@ Sent once per room so the guest can rebuild that room locally; it is the only
 
 ### 4.4 Validation (`tests/coop.c` / `tests/coop.sh`)
 
-Both peers dump a digest of the background they render: BG tilemaps
-(`vram[0..0x2000)`), static CHR (`vram[0x2000..0x3b00)` and
-`vram[0x3d00..0x4000)`, excluding the animated-tile window), CGRAM and the
-BG1/BG2 layer config. `coop.sh` diffs the two: with the guest rebuilding the
-room locally the digests are identical for the dungeon room the harness uses.
-The harness also asserts the guest loaded the room (`CoopRender_RoomLoaded`),
-that it draws a guest sprite, that the host resolved the guest's short walk,
-that snapshot retransmits still work, and that the guest's SRAM stays untouched.
+Both peers dump a digest of the background they render, for the dungeon and for
+the overworld screen the harness walks into: BG tilemaps (`vram[0..0x2000)`),
+static CHR (`vram[0x2000..0x3b00)` and `vram[0x3d00..0x4000)`, excluding the
+animated-tile window), CGRAM and the BG1/BG2 layer config; for the overworld
+also the map16 grid (`dung_bg2`) and the visible window of the BG2 ring.
+`coop.sh` diffs the two files: with the guest rebuilding the room locally they
+are identical. The harness also asserts the guest loaded the room
+(`CoopRender_RoomLoaded`), that it draws a guest sprite, that the host resolved
+the guest's walk, that snapshot retransmits still work, and that the guest's
+SRAM stays untouched.
 
 ## 5. Guest movement authority + viewport clamp
 
@@ -372,10 +389,21 @@ up automatically by the wildcard build (`Makefile:2`).
     (tilemaps, static CHR, CGRAM, BG layer config) — identical for the dungeon
     room — plus room load, guest sprite, host-resolved guest movement, snapshot
     retransmit and SRAM isolation.
-  - **Not yet (next phases):** overworld/dark-world background (module 9/11),
-    dynamic background flags (`dyn_flags`: doors, torches, water, layer
-    effects — the field exists, currently zero), special rooms/cutscenes,
-    HUD rendering on the guest, and the host-side markers on the guest.
+  - **Not yet (next phases):** overworld/dark-world background (module 9/11) —
+    done, see Phase 1c — dynamic background flags (`dyn_flags`: doors,
+    torches, water, layer effects — the field exists, currently zero), special
+    rooms/cutscenes, HUD rendering on the guest, and the host-side markers on
+    the guest.
+- **Phase 1c — overworld background.**
+  - **Done:** the guest rebuilds overworld screens locally too
+    (`Overworld_LoadGFXAndScreenSize` + tilesets + palettes +
+    `Overworld_DrawQuadrantsAndOverlays`) and rebuilds the visible BG2 ring from
+    the screen's map16 every frame (`BuildOverworldRing`). The room context now
+    carries `ow_entrance_value` and the host's memorized map16 patches (opened
+    doors, destroyed rocks, event overlays, the dungeon-exit tile) — up to 48
+    words, sent once per room. `tests/coop.sh` compares both the dungeon and the
+    overworld digests (tilemaps/CHR/CGRAM/BG config, overworld map16 + visible
+    ring).
 - **Phase 2 — movement resolver + clamp.** Host resolves guest movement from
   `coop_guest_input` with the viewport clamp; remove guest transition paths
   (`dungeon.c`/`overworld.c`); delete `Coop_MoveGuest`'s camera/scroll/menu.

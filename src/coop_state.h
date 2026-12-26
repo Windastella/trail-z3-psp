@@ -18,6 +18,7 @@
 
 enum {
   kCoop_MaxLinkSprites = 12,
+  kCoop_MaxRoomPatches = 48,
   kCoop_MaxPayload = 1024,   // must fit one GamePacket data area
 };
 
@@ -51,6 +52,12 @@ typedef struct CoopRoomCtx {
   uint8 palette_swap;   // palette_swap_flag
   uint8 hud_pal;
   uint8 entrance;
+  uint16 entrance_pos;   // ow_entrance_value: the exit/entrance tile position
+  // Runtime map16 patches for the screen (memorized_tile_*: opened doors,
+  // destroyed rocks, event overlays). A handful of words, sent once per room.
+  uint8 patch_count;
+  uint16 patch_addr[kCoop_MaxRoomPatches];
+  uint16 patch_value[kCoop_MaxRoomPatches];
 } CoopRoomCtx;
 
 // Per-frame position/config stream (about 200 B).

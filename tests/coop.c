@@ -10,6 +10,7 @@
 #include "src/launcher.h"
 #include "src/coop.h"
 #include "src/coop_render.h"
+#include "src/overworld.h"
 #include "src/zelda_rtl.h"
 #include "src/variables.h"
 #include "src/hud.h"
@@ -55,6 +56,25 @@ static uint32 Digest(const void *p, size_t n) {
   return h;
 }
 
+// Digest of the overworld BG2 ring tiles the current camera shows (the guest
+// rebuilds only the visible window; the rest of the ring is irrelevant).
+static uint32 DigestVisibleRing(const Ppu *pp) {
+  const BgLayer *bg = &pp->bgLayer[1];
+  const uint16 *ring = pp->vram + bg->tilemapAdr;
+  int h = bg->hScroll, v = bg->vScroll;
+  uint32 hash = 2166136261u;
+  for (int y = v & ~7; y < v + 224; y += 8) {
+    int dst_y = ((y & 0x100) ? 0x800 : 0) + ((y & 0xf8) << 2);
+    for (int x = h & ~7; x < h + 256; x += 8) {
+      int dst_x = ((x & 0x100) ? 0x400 : 0) + ((x & 0xf8) >> 3);
+      uint16 t = ring[dst_y + dst_x];
+      hash = (hash ^ (t & 0xff)) * 16777619u;
+      hash = (hash ^ (t >> 8)) * 16777619u;
+    }
+  }
+  return hash;
+}
+
 // Dump the parts of the background both peers must agree on. The animated
 // tile window (0x3b00-0x3d00) cycles with the host's animation timer, so it is
 // left out of the comparison.
@@ -62,10 +82,10 @@ static void WriteBackgroundDigest(Ppu *pp) {
   const char *path = getenv("ZELDA3_COOP_BGDIGEST");
   if (path == NULL || path[0] == '\0')
     return;
-  FILE *f = fopen(path, "w");
+  FILE *f = fopen(path, "a");
   if (f == NULL)
     return;
-  fprintf(f, "map=%08x chr=%08x chr2=%08x cg=%08x bg0=%x/%x/%d/%d/%d/%d bg1=%x/%d/%d/%d/%d\n",
+  fprintf(f, "dungeon map=%08x chr=%08x chr2=%08x cg=%08x bg0=%x/%x/%d/%d/%d/%d bg1=%x/%d/%d/%d/%d\n",
           Digest(pp->vram, 0x2000 * 2),
           Digest(&pp->vram[0x2000], 0xb00 * 2),
           Digest(&pp->vram[0x3d00], 0x300 * 2),
@@ -73,6 +93,22 @@ static void WriteBackgroundDigest(Ppu *pp) {
           pp->bgLayer[0].tilemapAdr, pp->bgLayer[0].tileAdr,
           pp->bgLayer[0].tilemapWider, pp->bgLayer[0].tilemapHigher,
           pp->bgLayer[0].hScroll, pp->bgLayer[0].vScroll,
+          pp->bgLayer[1].tilemapAdr, pp->bgLayer[1].tilemapWider,
+          pp->bgLayer[1].tilemapHigher, pp->bgLayer[1].hScroll,
+          pp->bgLayer[1].vScroll);
+  fclose(f);
+}
+
+static void WriteOverworldDigest(Ppu *pp) {
+  const char *path = getenv("ZELDA3_COOP_BGDIGEST");
+  if (path == NULL || path[0] == '\0')
+    return;
+  FILE *f = fopen(path, "a");
+  if (f == NULL)
+    return;
+  fprintf(f, "overworld ring=%08x map16=%08x cg=%08x bg1=%x/%d/%d/%d/%d\n",
+          DigestVisibleRing(pp), Digest(dung_bg2, 0x1000 * 2),
+          Digest(pp->cgram, sizeof(pp->cgram)),
           pp->bgLayer[1].tilemapAdr, pp->bgLayer[1].tilemapWider,
           pp->bgLayer[1].tilemapHigher, pp->bgLayer[1].hScroll,
           pp->bgLayer[1].vScroll);
@@ -159,7 +195,7 @@ static void HostSetupTestState(void) {
 
 bool __real_Coop_Frame(uint16 *input);
 bool __wrap_Coop_Frame(uint16 *input) {
-  static unsigned tick;
+  static unsigned tick, arrival, ow_tick;
   static uint16 guest_start_x, guest_start_y;
   static bool guest_seen, guest_moved;
   const char *done_host = getenv("ZELDA3_COOP_DONE_HOST");
@@ -183,7 +219,7 @@ bool __wrap_Coop_Frame(uint16 *input) {
 
   SDL_Event quit = {.type = SDL_QUIT};
   if (tick == 24) {
-    // Both peers have settled: dump the background they render.
+    // Both peers have settled in the dungeon: dump the background they render.
     WriteBackgroundDigest(g_zenv.ppu);
     if (guest) {
       // The guest rebuilt the room locally and draws only the two players.
@@ -192,23 +228,21 @@ bool __wrap_Coop_Frame(uint16 *input) {
     }
   }
   if (guest) {
+    // Once the guest has loaded the overworld screen, let it settle and dump
+    // its overworld background too.
+    if (!ow_tick && main_module_index == 9)
+      ow_tick = tick;
+    if (ow_tick && tick == ow_tick + 30)
+      WriteOverworldDigest(g_zenv.ppu);
     if (FileExists(done_host)) {
-      CoopRender_RoomLoaded();
+      assert(ow_tick != 0);
       TouchFile(done_guest);
       SDL_PushEvent(&quit);
       tick++;
       return true;
     }
-  } else if (FileExists(done_guest)) {
-    // The host resolved the guest's short walk itself.
-    assert(guest_moved);
-    SDL_PushEvent(&quit);
-    tick++;
-    return true;
-  }
-  assert(tick < 600);
-
-  if (!guest) {
+  } else {
+    // The guest walks out of the dungeon; the host's simulation follows.
     if (!guest_seen) {
       CoopParty p = Coop_Party();
       if (p.guest_x || p.guest_y) {
@@ -220,13 +254,27 @@ bool __wrap_Coop_Frame(uint16 *input) {
       CoopParty p = Coop_Party();
       guest_moved = p.guest_x != guest_start_x || p.guest_y != guest_start_y;
     }
-    if (tick >= 60)
-      TouchFile(done_host);
+    if (!arrival && main_module_index == 9 && !submodule_index && g_zenv.ppu->player2Count)
+      arrival = tick;
+    if (arrival && tick == arrival + 60) {
+      WriteOverworldDigest(g_zenv.ppu);
+      TouchFile(done_host);  // let the guest quit
+    }
+    if (FileExists(done_guest)) {
+      assert(guest_moved);
+      assert(arrival != 0);
+      SDL_PushEvent(&quit);
+      tick++;
+      return true;
+    }
   }
+  assert(tick < 900);
 
-  // The guest walks down briefly so the host resolver moves it and both
-  // player sprites are in play; it never leaves the room.
-  uint16 direction = (tick >= 4 && tick < 14) ? 0x20 : 0;
+  // The guest walks out of the dungeon (left, diagonal, down) into the
+  // overworld so both peers load and render that screen too; on the way it
+  // exercises the host-side guest resolver.
+  unsigned phase = guest ? Coop_StateTick() : tick;
+  uint16 direction = phase < 14 ? 0x40 : phase < 20 ? 0x60 : 0x20;
   *input = guest ? direction : 0;
   bool ok = __real_Coop_Frame(input);
   tick++;

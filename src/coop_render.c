@@ -3,6 +3,7 @@
 #include "zelda_rtl.h"
 #include "variables.h"
 #include "dungeon.h"
+#include "overworld.h"
 #include "load_gfx.h"
 #include "misc.h"
 #include "assets.h"
@@ -15,6 +16,7 @@
 // or ancilla), and no VRAM/CGRAM/OAM/map state is streamed.
 
 static int s_loaded_room = -1;
+static uint8 s_loaded_module;
 
 bool CoopRender_RoomLoaded(void) {
   return s_loaded_room >= 0;
@@ -59,6 +61,80 @@ static void LoadDungeonRoom(const CoopRoomCtx *ctx) {
   zelda_ppu_write(BG12NBA, 0x22);
   zelda_ppu_write(BG34NBA, 7);
   s_loaded_room = ctx->room;
+  s_loaded_module = 7;
+}
+
+// Rebuild an overworld screen's background locally: the screen's map16
+// quadrants, CHR and palette come from the screen id. The BG2 ring itself is
+// rebuilt each frame from the map16 data for the streamed camera
+// (BuildOverworldRing).
+static void LoadOverworldRoom(const CoopRoomCtx *ctx) {
+  Ppu *ppu = g_zenv.ppu;
+  uint8 sc = (uint8)ctx->room;   // overworld_screen_index (bit 6 = dark world)
+  player_is_indoors = 0;
+  main_module_index = 9;
+  submodule_index = 0;
+  overworld_screen_index = sc;
+  overworld_area_index = sc;
+  Overworld_LoadGFXAndScreenSize();
+  DecompressAnimatedOverworldTiles((sc & 0x40) ? 0x5a : 0x58);
+  InitializeTilesets();
+  OverworldLoadScreensPaletteSet();
+  Overworld_LoadPalettes(kOverworldBgPalettes[sc], overworld_sprite_palettes[sc]);
+  Palette_SetOwBgColor();
+  Overworld_LoadPalettesInner();
+  ow_entrance_value = ctx->entrance_pos;
+  Overworld_DrawQuadrantsAndOverlays();
+  // Runtime map16 changes the host memorized for this screen (opened doors,
+  // destroyed rocks, event overlays).
+  {
+    int n = ctx->patch_count > kCoop_MaxRoomPatches ? kCoop_MaxRoomPatches : ctx->patch_count;
+    for (int i = 0; i < n; i++) {
+      memorized_tile_addr[i] = ctx->patch_addr[i];
+      memorized_tile_value[i] = ctx->patch_value[i];
+      if ((ctx->patch_addr[i] >> 1) < 0x1000)
+        dung_bg2[ctx->patch_addr[i] >> 1] = ctx->patch_value[i];
+    }
+    num_memorized_tiles = (uint16)n * 2;
+  }
+  memcpy(ppu->cgram, main_palette_buffer, sizeof(ppu->cgram));
+  ppu->paletteVersion++;
+  zelda_ppu_write(BG12NBA, 0x22);
+  zelda_ppu_write(BG34NBA, 7);
+  s_loaded_room = ctx->room;
+  s_loaded_module = 9;
+}
+
+// Fill the visible part of the overworld BG2 ring (64x64 tiles) from the
+// screen's map16 data for the current camera.
+static void BuildOverworldRing(const CoopPos *p) {
+  Ppu *ppu = g_zenv.ppu;
+  const BgLayer *bg = &ppu->bgLayer[1];
+  if (!bg->tilemapWider || !bg->tilemapHigher || bg->tilemapAdr > 0x7000)
+    return;
+  uint16 *ring = ppu->vram + bg->tilemapAdr;
+  const uint16 *map8 = GetMap16toMap8Table();
+  int side = ppu->extraLeftRight;
+  int height = (ppu->renderFlags & kPpuRenderFlags_Height240) ? 240 : 224;
+  int left = (p->bg2h - side) & ~7;
+  int top = p->bg2v & ~7;
+  for (int y = top; y < p->bg2v + height + 1; y += 8) {
+    int map_y = y - overworld_offset_base_y;
+    int row = (map_y & overworld_offset_mask_y) * 4;
+    int dst_y = ((y & 0x100) ? 0x800 : 0) + ((y & 0xf8) << 2);
+    for (int x = left; x < p->bg2h + 256 + side; x += 8) {
+      int map_x = (x >> 3) - overworld_offset_base_x;
+      int dst_x = ((x & 0x100) ? 0x400 : 0) + ((x & 0xf8) >> 3);
+      if ((unsigned)map_y >= overworld_offset_mask_y + 16u ||
+          (unsigned)map_x >= overworld_offset_mask_x + 2u) {
+        ring[dst_y + dst_x] = 0;
+        continue;
+      }
+      int tile = dung_bg2[row + ((map_x & overworld_offset_mask_x) >> 1)];
+      ring[dst_y + dst_x] = tile < 0xea8
+          ? map8[tile * 4 + ((map_y & 8) >> 2) + (map_x & 1)] : 0;
+    }
+  }
 }
 
 // Link's tile upload (the guest has no NMI uploads of its own): same copies
@@ -155,8 +231,15 @@ static void ApplyGuestPlayer(Ppu *ppu, const CoopLinkPose *lp) {
 
 void CoopRender_ApplyPos(const CoopPos *p) {
   Ppu *ppu = g_zenv.ppu;
-  if (p->has_room_ctx && p->module == 7 && p->room_ctx.room != s_loaded_room)
-    LoadDungeonRoom(&p->room_ctx);
+  if (p->has_room_ctx) {
+    uint8 mod = p->room_ctx.module;
+    if (p->room_ctx.room != s_loaded_room || mod != s_loaded_module) {
+      if (mod == 7)
+        LoadDungeonRoom(&p->room_ctx);
+      else if (mod == 9 || mod == 11)
+        LoadOverworldRoom(&p->room_ctx);
+    }
+  }
 
   // Background PPU config exactly as the host renders the room.
   zelda_ppu_write(TM, p->tm);
@@ -191,6 +274,11 @@ void CoopRender_ApplyPos(const CoopPos *p) {
   // No HDMA/IRQ effects on the guest (the background is rebuilt locally).
   HDMAEN_copy = 0;
   irq_flag = 0;
+
+  // The overworld's BG2 ring is rebuilt from the screen's map16 data for the
+  // streamed camera (the host streams columns into it as it scrolls).
+  if (s_loaded_module == 9 && (p->module == 9 || p->module == 11))
+    BuildOverworldRing(p);
 
   ApplyHostPlayer(ppu, &p->host);
   ApplyGuestPlayer(ppu, &p->guest);

@@ -99,6 +99,13 @@ static void WriteRoomCtx(Wr *w, const CoopRoomCtx *c) {
   W8(w, c->palette_swap);
   W8(w, c->hud_pal);
   W8(w, c->entrance);
+  W16(w, c->entrance_pos);
+  uint8 n = c->patch_count > kCoop_MaxRoomPatches ? kCoop_MaxRoomPatches : c->patch_count;
+  W8(w, n);
+  for (int i = 0; i < n; i++) {
+    W16(w, c->patch_addr[i]);
+    W16(w, c->patch_value[i]);
+  }
 }
 
 static bool ReadRoomCtx(Rd *r, CoopRoomCtx *c) {
@@ -114,6 +121,14 @@ static bool ReadRoomCtx(Rd *r, CoopRoomCtx *c) {
   ok &= R8(r, &c->palette_swap);
   ok &= R8(r, &c->hud_pal);
   ok &= R8(r, &c->entrance);
+  ok &= R16(r, &c->entrance_pos);
+  ok &= R8(r, &c->patch_count);
+  if (c->patch_count > kCoop_MaxRoomPatches)
+    return false;
+  for (int i = 0; i < c->patch_count && ok; i++) {
+    ok &= R16(r, &c->patch_addr[i]);
+    ok &= R16(r, &c->patch_value[i]);
+  }
   return ok;
 }
 

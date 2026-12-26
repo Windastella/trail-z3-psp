@@ -733,6 +733,15 @@ void Coop_FillRoomCtx(CoopRoomCtx *c) {
   c->palette_swap = palette_swap_flag;
   c->hud_pal = hud_palette;
   c->entrance = which_entrance;
+  c->entrance_pos = ow_entrance_value;
+  int n = num_memorized_tiles >> 1;
+  if (n > kCoop_MaxRoomPatches)
+    n = kCoop_MaxRoomPatches;
+  c->patch_count = (uint8)n;
+  for (int i = 0; i < n; i++) {
+    c->patch_addr[i] = memorized_tile_addr[i];
+    c->patch_value[i] = memorized_tile_value[i];
+  }
 }
 
 void Coop_LocalHud(uint16 *dst) {
