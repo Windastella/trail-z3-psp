@@ -16,36 +16,50 @@ If installing from the ZIP, extract it first. The ZIP excludes game data.
 If game data is missing
 
 The package includes a one-click converter in PSP/GAME/TRAIL/tools. It
-runs on a computer (Windows, Linux, or macOS), not on the PSP, and needs
-Python 3 with Pillow and PyYAML.
+runs on a computer (Windows, Linux, or macOS), not on the PSP. It needs
+Python 3.6 or newer with Pillow and PyYAML. See tools/README.txt for
+details and troubleshooting.
 
 1. Copy PSP/GAME/TRAIL to your computer.
 2. Put your supported US ROM in PSP/GAME/TRAIL/roms named zelda3.sfc
-   (zelda3.smc is also accepted). You can also drag your ROM file onto
-   tools/extract_assets.sh or tools/extract_assets.bat instead.
+   (zelda3.smc is also accepted). You can also put zelda3.sfc or
+   zelda3.smc directly in PSP/GAME/TRAIL, or skip this step and drag
+   your ROM file onto tools/extract_assets.sh or tools/extract_assets.bat.
 3. Install the Python dependencies:
    Ubuntu/Debian: sudo apt install python3 python3-pil python3-yaml
-   Windows/macOS: python -m pip install pillow pyyaml
+   macOS:         python3 -m pip install pillow pyyaml
+   Windows:       python -m pip install pillow pyyaml
+                  (or: py -3 -m pip install pillow pyyaml)
 4. Run the converter from PSP/GAME/TRAIL:
    Linux/macOS:
        chmod +x tools/extract_assets.sh
        tools/extract_assets.sh
    Windows:
        double-click tools\extract_assets.bat
-5. The converter writes zelda3_assets.dat beside EBOOT.PBP. Copy
-   PSP/GAME/TRAIL back to the Memory Stick and launch TRAIL.
+   You can also pass a ROM path:
+       tools/extract_assets.sh /path/to/zelda3.sfc
+5. The converter writes zelda3_assets.dat beside EBOOT.PBP. It replaces
+   an existing file only after the new file is complete and validated,
+   so a failed run leaves any existing zelda3_assets.dat unchanged.
+   Copy PSP/GAME/TRAIL back to the Memory Stick and launch TRAIL.
 
 Linux source checkouts can also put zelda3.sfc in the project root, run
 `make zelda3_assets.dat`, then `make -f Makefile.psp`.
 
 On the PSP itself, conversion needs a compatible zelda3_assets.bps beside
-EBOOT.PBP. Place your ROM at ms0:/roms/zelda3.sfc or
-ms0:/PSP/GAME/TRAIL/roms/zelda3.sfc and retry in the launcher.
+EBOOT.PBP. Place your ROM at ms0:/roms/zelda3.sfc, or beside EBOOT.PBP as
+zelda3.sfc or in a roms folder (ms0:/PSP/GAME/TRAIL/roms/zelda3.sfc), and
+retry in the launcher.
 
 The package does not include the ROM or extracted game data. Keep extracted
 game data for personal use.
 
 Troubleshooting
+
+When no ROM is found, the converter prints the paths it searched. When
+Python modules are missing, it prints the module names and install
+commands. If extraction fails, review the message above the prompt and
+run the converter again.
 
 After a crash, copy PSP/GAME/TRAIL/last-run.log before launching again.
 Each launch replaces the previous log. The last entry shows the latest

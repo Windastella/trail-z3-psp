@@ -9,7 +9,7 @@ TRAIL brings the [snesrev/zelda3](https://github.com/snesrev/zelda3) reimplement
 ## Install and play
 
 1. Extract the release ZIP and copy `PSP/GAME/TRAIL/` to the Memory Stick’s `PSP/GAME/` folder, or open the extracted `EBOOT.PBP` in PPSSPP.
-2. Prepare `zelda3_assets.dat` from your own supported US ROM and place it next to `EBOOT.PBP`. The release ZIP contains the executable, configuration, installation instructions, and a one-click desktop converter under `PSP/GAME/TRAIL/tools/`. [Game data setup and save migration](INSTALL.txt)
+2. Prepare `zelda3_assets.dat` from your own supported US ROM and place it next to `EBOOT.PBP`. The release ZIP contains the executable, configuration, installation instructions, and a one-click desktop converter under `PSP/GAME/TRAIL/tools/`. Put your ROM in `PSP/GAME/TRAIL/roms/` (or drag it onto `extract_assets.sh` or `extract_assets.bat`) and run the converter on a computer with Python 3, Pillow, and PyYAML. [Game data setup and save migration](INSTALL.txt)
 3. Launch **TRAIL** and choose **Single Player**, **Host Game**, or **Join Game**. **Options** offers native GU or SDL rendering, weather settings, and PlayStation, Xbox, or Nintendo button prompts. GU uses software compositing for effects that need it.
 
 ### PSP controls
@@ -42,7 +42,7 @@ If Player 2 leaves or loses connection, the host continues solo and reopens the 
 
 ## Project scope
 
-- **PSP releases.** TRAIL ships as a PSP homebrew `EBOOT.PBP`. The Linux build supports development, testing, and asset extraction. The package includes a desktop-only converter in `PSP/GAME/TRAIL/tools/`; it does not run on the PSP.
+- **PSP releases.** TRAIL ships as a PSP homebrew `EBOOT.PBP`. The Linux build supports development, testing, and asset extraction. The package includes a desktop-only converter in `PSP/GAME/TRAIL/tools/` (`extract_assets.sh` for Linux/macOS, `extract_assets.bat` for Windows); it creates `zelda3_assets.dat` on a computer and does not run on the PSP.
 - **PPSSPP for multiplayer.** On Android, run the PSP build in PPSSPP. A native Android port is outside the project scope.
 - **Game data supplied separately.** ISO releases are outside scope because packaging an ISO for TRAIL would bundle the required game data.
 

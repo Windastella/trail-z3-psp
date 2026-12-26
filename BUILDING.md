@@ -60,7 +60,21 @@ make zelda3_assets.dat
 
 You can also place a compatible, previously extracted `zelda3_assets.dat` in the repository root. A subsequent PSP build copies it into the Memory Stick staging folder, and `pkg` also copies it into the PPSSPP launch directory. Release ZIPs exclude game data. For on-device conversion with a compatible `zelda3_assets.bps` patch, follow [INSTALL.txt](INSTALL.txt).
 
-The release package also includes the one-click desktop converter (`tools/extract_assets.py` with `extract_assets.sh` and `extract_assets.bat`). It wraps the same `assets/restool.py` extractor for computers without a source checkout. `Makefile.psp` stages only the tracked extractor sources listed in `EXTRACTOR_FILES`, so locally generated files in `assets/` never reach the package.
+The release package also includes the one-click desktop converter (`tools/extract_assets.py` with `extract_assets.sh`, `extract_assets.bat`, and `README.txt`). It wraps the same `assets/restool.py` extractor for computers without a source checkout, finds the ROM in `tools/roms/`, `roms/`, beside `EBOOT.PBP`, or in the Memory Stick root `roms/`, and writes `zelda3_assets.dat` beside `EBOOT.PBP`. `Makefile.psp` stages only the tracked extractor sources listed in `EXTRACTOR_FILES`, plus `other/3x5_font.png`, so locally generated files in `assets/` never reach the package. Add any new tracked extractor input, such as `palette_usage.bin`, to `EXTRACTOR_FILES`; the converter creates `assets/sprites/` at runtime.
+
+To test the packaged converter after preparing your reference `zelda3_assets.dat` above, build the ZIP and run the converter from an extraction directory:
+
+```sh
+make -f Makefile.psp
+ver=$(sed -n 's/^  "version": "\([^"]*\)".*/\1/p' package.json)
+tmp=$(mktemp -d)
+unzip -q "output/TRAIL-v$ver.zip" -d "$tmp"
+cp zelda3.sfc "$tmp/PSP/GAME/TRAIL/roms/zelda3.sfc"
+"$tmp/PSP/GAME/TRAIL/tools/extract_assets.sh"
+cmp "$tmp/PSP/GAME/TRAIL/zelda3_assets.dat" zelda3_assets.dat
+```
+
+The files must be identical. Confirm with `unzip -l "output/TRAIL-v$ver.zip"` that the archive contains no ROM or `zelda3_assets.dat`; the packaged `roms/` folder is an empty directory entry.
 
 ## Build the native Linux executable
 

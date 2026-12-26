@@ -2,7 +2,7 @@
 
 PSP is the release platform. TRAIL supports offline single-player and targets PPSSPP for multiplayer using the PSP build. Original PSP Ad Hoc remains experimental. The Linux build supports development, testing, and asset extraction.
 
-Native Android builds, ISO packages, internet matchmaking, larger groups, and independent exploration of separate areas are outside the release scope. PSP release ZIPs contain an `EBOOT.PBP`, configuration, and installation instructions. Players supply their game data separately.
+Native Android builds, ISO packages, internet matchmaking, larger groups, and independent exploration of separate areas are outside the release scope. PSP release ZIPs contain an `EBOOT.PBP`, configuration, installation instructions, an empty `roms/` folder, and a desktop-only asset converter under `PSP/GAME/TRAIL/tools/`. Players supply their game data separately.
 
 ## PSP build
 
@@ -101,7 +101,7 @@ Run setup before loading game graphics, initializing gameplay, or starting netwo
 4. When the ROM is present, verify the supported US version and automatically convert it. Show **Preparing game data…** while keeping the UI responsive. Write to a temporary file beside the executable, validate the result, then rename it to `zelda3_assets.dat`. Leave the ROM untouched.
 5. On success, open the main menu in the same session. On an unsupported ROM, insufficient space, write error, or conversion failure, explain how to correct the problem and offer **Retry** and **Quit**. Never load partial output or enable play before validation succeeds.
 
-The current `LoadAssets()` exits on failure before SDL startup. Split validation from game initialization so the launcher can recover. Linux can use the existing Python extractor with a configurable output path. The release package ships that extractor as a desktop-only helper under `tools/`; it never runs on the PSP. PSP needs a native conversion path. The existing `ApplyBps` code is a candidate if a compatible patch is available and its output matches the Linux extractor.
+The current `LoadAssets()` exits on failure before SDL startup. Split validation from game initialization so the launcher can recover. Linux can use the existing Python extractor with a configurable output path. The release package ships that extractor as a desktop-only helper under `PSP/GAME/TRAIL/tools/`: `extract_assets.py`, `extract_assets.sh`, `extract_assets.bat`, `README.txt`, the tracked extractor sources and data in `tools/assets/`, and `tools/other/3x5_font.png`. It never runs on the PSP. The helper searches for a ROM in `tools/roms/`, `roms/` beside `EBOOT.PBP`, beside `EBOOT.PBP` itself, and, when the folder is installed at `PSP/GAME/TRAIL`, the Memory Stick root `roms/`, accepting `zelda3.sfc` or `zelda3.smc`. It writes `zelda3_assets.dat` beside `EBOOT.PBP` through a temporary file and validates the result before replacing an existing file. Release ZIPs exclude the ROM and extracted game data and package `roms/` as an empty folder. PSP needs a native conversion path. The existing `ApplyBps` code is a candidate if a compatible patch is available and its output matches the Linux extractor.
 
 ### Main menu
 
@@ -163,6 +163,8 @@ Exercise launcher states on Linux with simulated peers. Verify the multiplayer o
 | Corrupt assets or interrupted conversion | Ignore partial output. Rebuild from a valid ROM or prompt for one. |
 | Wrong ROM or insufficient space | Show the cause, allow retry after correction, and preserve the source file. |
 | Clean PSP build and offline launch | The documented build produces a bootable package. With WLAN off, start a game, move, save, and reload. |
+| Release package contents | The release ZIP contains `EBOOT.PBP`, `zelda3.ini`, `INSTALL.txt`, `LICENSE.txt`, an empty `roms/` folder, and `PSP/GAME/TRAIL/tools/`. It contains no ROM, `zelda3_assets.dat`, or generated extractor files. |
+| Desktop converter | On a computer with Python 3, Pillow, and PyYAML, run `tools/extract_assets.sh` or `tools/extract_assets.bat` with a supported ROM in `roms/`. It writes a validated `zelda3_assets.dat` beside `EBOOT.PBP` that matches the Linux reference output; a failed run leaves an existing `zelda3_assets.dat` unchanged. |
 | PSP prompts with default controls | Check setup without assets, the lobby, HUD, inventory, and a dialogue instruction. Each glyph matches the physical button and no SNES face-button prompt remains. |
 | Remapped co-op controls | Swap Cross and Circle on one PSP. Verify gameplay prompts follow that player's bindings while the other PSP retains its defaults. |
 | Launcher navigation | Complete every menu action with a controller alone and again with a keyboard on Linux. |
