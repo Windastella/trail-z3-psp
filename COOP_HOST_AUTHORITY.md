@@ -26,7 +26,7 @@ model, and phases through 1f below are implemented on
 | Movement | Own + **resolves guest movement** | Sends input only |
 | Equipment | Own item | Own item, set in private menu |
 | Inventory / story progress | Owns (SRAM) | Read-only mirror |
-| Map + inventory menu | Local and non-pausing | Local and non-pausing |
+| Map + inventory menu | Original map and inventory pause the world | Local map and equipment menu |
 | NPC interaction | Resolves for both | Sends press edge; receives result |
 | Rendering | Full | Rebuilds and draws the host view from local assets and streamed scene state |
 | Viewport edge | Clamps Player 2 inside the viewport and teleports Player 2 to the host if already outside | Follows the host-resolved position |
@@ -292,20 +292,22 @@ guest clamp must not trap the guest in walls or doors.
 
 ## 6. Local maps and inventory
 
-Each player opens and controls their own menu on their device. The menu
-consumes only that player's input. The host keeps running the world, and the
-other player continues playing or opens a menu of their own.
+- **Host inventory.** Start opens the original inventory, pausing world
+  simulation until the host closes it. The guest keeps the last gameplay view
+  while network and audio updates continue. Guest movement input received during
+  the pause is cleared until the controls are released.
+- **Guest inventory.** Start opens the local equipment menu. Up and Down select
+  a tool, and A equips it. With extra item buttons enabled, Left and Right
+  select the assignment slot. The host validates each assignment against party
+  inventory and applies it to Player 2.
+- **Host map.** The original overworld map and dungeon map pause the world.
+  The guest retains the gameplay view while the host navigates the map.
+- **Guest map.** The local map leaves the world running. The overworld view
+  supports zooming and panning. Inside a dungeon, the map shows the current
+  floor and room. X opens the map, or Select when X is assigned an item.
 
-- **Inventory** opens with Start. Up and Down select an available tool. A equips
-  it. With extra item buttons enabled, Left and Right choose the assignment
-  slot. The guest sends loadout changes to the host until acknowledged. The
-  host validates each assignment against shared inventory and applies it to
-  Player 2 only.
-- **Map** opens with the map button, normally X. If X has an item assignment,
-  Select opens the map. The overworld view supports zooming and panning. Inside
-  a dungeon, the map shows the current floor and highlights the current room.
-- B closes either menu. The guest continues applying scene updates while a
-  menu is open, so closing it returns to the current host view.
+B closes the local menus. While a player views one, the other player can keep
+playing unless the host has paused through the original inventory or map.
 
 ## 7. Frame-loop integration
 
@@ -401,7 +403,8 @@ up automatically by the wildcard build (`Makefile:2`).
 - Item warps (Magic Mirror, flute) and scripted cutscenes are noted as still on
   the legacy follow-the-guest path until they move to host control.
 
-Both peers now have local, non-pausing menus (§6). The host applies viewport
+The host has the original pausing maps and inventory. The guest has local
+maps and a local equipment menu (§6). The host applies viewport
 clamping and out-of-bounds recovery (§5).
 
 ## 11. Phasing (each phase keeps the build green; testable)
@@ -521,8 +524,8 @@ clamping and out-of-bounds recovery (§5).
 - **Phase 2 — movement resolver + clamp.** Host resolves guest movement from
   `coop_guest_input` with the viewport clamp; remove guest transition paths
   (`dungeon.c`/`overworld.c`); delete `Coop_MoveGuest`'s camera/scroll/menu.
-- **Phase 3 — local menu.** Both players have independent maps and inventory
-  that keep the world running (§6).
+- **Phase 3 — local menu.** The guest has local maps and equipment. The host
+  has the original maps and inventory, which pause the world (§6).
 - **Phase 4 — cleanup + tests + spec + perf.** Delete viewport/`MapScroll`/menu
   dead code; extend tests (§9); update SPEC.md (§10); measure guest sim time
   (expected ~0) and render/FPS.

@@ -1,4 +1,5 @@
 #include "messaging.h"
+#include "coop.h"
 #include "zelda_rtl.h"
 #include "variables.h"
 #include "snes/snes_regs.h"
@@ -281,14 +282,18 @@ void TransferMode7Characters() {  // 80e399
 }
 
 void Module0E_Interface() {  // 80f800
-  bool skip_run = false;
-  if (player_is_indoors) {
+  bool skip_run = Coop_HostMenuPaused();
+  if (skip_run && submodule_index == 1) {
+    Hud_Module_Run();
+    return;
+  }
+  if (!skip_run && player_is_indoors) {
     if (submodule_index == 3) {
       skip_run = (overworld_map_state != 0 && overworld_map_state != 7);
     } else {
       Dungeon_PushBlock_Handler();
     }
-  } else {
+  } else if (!skip_run) {
     skip_run = ((submodule_index == 7 || submodule_index == 10) && overworld_map_state);
   }
   if (!skip_run) {

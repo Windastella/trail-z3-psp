@@ -285,6 +285,25 @@ static void ClearOamBuffer() {  // 80841e
 }
 
 static void ZeldaRunGameLoop() {
+  static uint8 menu_frames;
+  if (Coop_HostMenuPaused()) {
+    bool map = submodule_index != 1;
+    uint8 world_frame = frame_counter;
+    if (map) {
+      // The native map blinks its markers and needs fresh OAM each frame.
+      // Keep its animation clock separate from the paused world clock.
+      frame_counter += ++menu_frames;
+      ClearOamBuffer();
+      g_zenv.ppu->player2Count = 0;
+    }
+    Module_MainRouting();
+    if (map)
+      NMI_PrepareSprites();
+    frame_counter = world_frame;
+    nmi_boolean = 0;
+    return;
+  }
+  menu_frames = 0;
   frame_counter++;
   ClearOamBuffer();
   if (coop_role)
@@ -327,7 +346,7 @@ void ZeldaRunFrameInternal(uint16 input, int run_what) {
   if (animated_tile_data_src == 0)
     ZeldaInitializationCode();
 
-  if (run_what & 2)
+  if ((run_what & 2) && !Coop_HostMenuPaused())
     ZeldaRunPolyLoop();
   if (run_what & 1)
     ZeldaRunGameLoop();

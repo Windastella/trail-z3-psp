@@ -295,6 +295,18 @@ static void LoadWorldMap(uint16 room) {
 }
 
 void CoopRender_ApplyPos(const CoopPos *p) {
+  // Keep consuming audio and network frames while retaining the last gameplay
+  // view on the guest during the host's original inventory or map.
+  if (p->music)
+    music_control = p->music;
+  if (p->sfx_ambient)
+    sound_effect_ambient = p->sfx_ambient;
+  if (p->sfx1)
+    sound_effect_1 = p->sfx1;
+  if (p->sfx2)
+    sound_effect_2 = p->sfx2;
+  if (Coop_IsPausedMenu(p->module, p->submodule))
+    return;
   Ppu *ppu = g_zenv.ppu;
   bool world_map = p->world_map_zoom != 0;
   if (!world_map && s_world_map_loaded) {
@@ -410,17 +422,6 @@ void CoopRender_ApplyPos(const CoopPos *p) {
     item[33] = p->guest_item_tiles[3];
   }
   ApplyOtherSprites(ppu, p);
-
-  // Audio commands are edges: keep the newest non-zero one until the NMI
-  // consumes it.
-  if (p->music)
-    music_control = p->music;
-  if (p->sfx_ambient)
-    sound_effect_ambient = p->sfx_ambient;
-  if (p->sfx1)
-    sound_effect_1 = p->sfx1;
-  if (p->sfx2)
-    sound_effect_2 = p->sfx2;
 }
 
 

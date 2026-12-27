@@ -130,55 +130,28 @@ void CoopMenu_ApplyGuestLoadout(void) {
   request.applied = request.revision;
 }
 
-static void RefreshHostMenu(void) {
-  CoopParty party = Coop_Party();
-  menu.flags = MenuFlags();
-  menu.inventory = AvailableItems();
-  menu.room = party.room;
-  menu.palace = cur_palace_index_x2 >> 1;
-  menu.floor = (int8)dung_cur_floor;
-  if (menu.flags & kMenuIndoors)
-    menu.rooms = DungeonRooms(menu.palace, menu.floor, menu.room);
-  menu.positions[0][0] = party.x;
-  menu.positions[0][1] = party.y;
-  menu.positions[1][0] = party.guest_x;
-  menu.positions[1][1] = party.guest_y;
-  for (int i = 0; i < kInventorySlots; i++)
-    menu.slots[i] = *GetCurrentItemButtonPtr(i);
-}
-
 static void EquipSelection(void) {
   if (!(menu.inventory & (1u << menu.item)))
     return;
   menu.slots[menu.slot] = menu.item;
-  if (coop_role == kSessionRole_Guest) {
-    if (++menu.revision == 0)
-      menu.revision = 1;
-  } else {
-    *GetCurrentItemButtonPtr(menu.slot) = menu.item;
-    Hud_UpdateEquippedItem();
-    Hud_Rebuild();
-  }
+  if (++menu.revision == 0)
+    menu.revision = 1;
 }
 
 uint16 CoopMenu_FilterInput(uint16 input) {
-  if (coop_role == kSessionRole_None)
+  if (coop_role != kSessionRole_Guest)
     return input;
   enum { kA = 0x100, kB = 1, kStart = 8, kSelect = 4, kX = 0x200,
          kUp = 0x10, kDown = 0x20, kLeft = 0x40, kRight = 0x80 };
   uint16 pressed = input & ~menu.previous;
   menu.previous = input;
   menu.consumed &= input;
-  if (coop_role == kSessionRole_Host) {
-    menu.flags = MenuFlags();
-    if (menu.page || (pressed & (kStart | kX | kSelect)))
-      RefreshHostMenu();
-  }
   uint16 map_button = (menu.flags & kMenuExtraSlots) && menu.slots[1] ? kSelect : kX;
   if (!menu.page) {
-    if (!(menu.flags & kMenuCanOpen) || !(pressed & (kStart | map_button)))
+    bool open_inventory = (pressed & kStart) != 0;
+    if (!(menu.flags & kMenuCanOpen) || (!open_inventory && !(pressed & map_button)))
       return input & ~menu.consumed;
-    menu.page = (pressed & kStart) ? kMenuInventory : kMenuMap;
+    menu.page = open_inventory ? kMenuInventory : kMenuMap;
     menu.slot = 0;
     menu.item = menu.slots[0] < countof(kItemNames) ? menu.slots[0] : 0;
     menu.zoom = menu.pan_x = menu.pan_y = 0;

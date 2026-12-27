@@ -5,7 +5,7 @@ make -j4 zelda3
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 cc -I. $(sdl2-config --cflags) tests/coop.c src/*.o snes/*.o third_party/gl_core/*.o third_party/opus-1.3.1-stripped/*.o \
-  -Wl,--wrap=Launcher_Run,--wrap=Coop_Start,--wrap=Coop_Frame,--wrap=Coop_EndPlayers,--wrap=AncillaAdd_Arrow,--wrap=sendto \
+  -Wl,--wrap=Launcher_Run,--wrap=Coop_Start,--wrap=Coop_Frame,--wrap=Coop_EndPlayers,--wrap=CoopRender_ApplyPos,--wrap=AncillaAdd_Arrow,--wrap=sendto \
   $(sdl2-config --libs) -lm -o "$dir/game"
 
 export SDL_AUDIODRIVER=dummy SDL_RENDER_DRIVER=software SDL_VIDEODRIVER=dummy

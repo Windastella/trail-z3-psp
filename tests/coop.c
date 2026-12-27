@@ -180,18 +180,6 @@ static void WriteOverworldDigest(Ppu *pp) {
   fclose(f);
 }
 
-static void WriteWorldMapDigest(Ppu *ppu) {
-  const char *path = getenv("ZELDA3_COOP_BGDIGEST");
-  FILE *f = path ? fopen(path, "a") : NULL;
-  if (!f)
-    return;
-  fprintf(f, "world map=%08x center=%d/%d scale=%d/%d\n",
-          Digest(ppu->vram, 0x4000 * sizeof(uint16)),
-          ppu->m7matrix[4], ppu->m7matrix[5],
-          ppu->m7matrix[0], ppu->m7matrix[3]);
-  fclose(f);
-}
-
 // Packet kinds of coop_net.c's GamePacket header.
 enum {
   kPacket_SnapshotRequest = 3,
@@ -409,9 +397,35 @@ static bool RunProjectileFrame(uint16 *input, const char *done_host, const char 
   return __real_Coop_Frame(input);
 }
 
+static bool guest_host_menu;
+static unsigned guest_pause_frames, guest_map_pause_frames;
+
+void __real_CoopRender_ApplyPos(const CoopPos *pos);
+void __wrap_CoopRender_ApplyPos(const CoopPos *pos) {
+  guest_host_menu = Coop_IsPausedMenu(pos->module, pos->submodule);
+  if (guest_host_menu) {
+    Ppu *ppu = g_zenv.ppu;
+    uint32 oam = DigestOam(ppu);
+    int x = ppu->bgLayer[1].hScroll, y = ppu->bgLayer[1].vScroll;
+    __real_CoopRender_ApplyPos(pos);
+    assert(DigestOam(ppu) == oam);
+    assert(ppu->bgLayer[1].hScroll == x && ppu->bgLayer[1].vScroll == y);
+    assert(ppu->mode == 1);
+    if (pos->submodule == 1)
+      guest_pause_frames++;
+    else
+      guest_map_pause_frames++;
+  } else {
+    __real_CoopRender_ApplyPos(pos);
+  }
+}
+
 bool __wrap_Coop_Frame(uint16 *input) {
   static unsigned tick, arrival, ow_tick, world_map_tick, wide_map_tick;
-  static bool saw_map_exit;
+  static bool saw_map_exit, saw_native_inventory;
+  static unsigned host_pause_frames, host_map_pause_frames;
+  static uint8 paused_frame_counter, paused_submodule;
+  static CoopParty paused_party;
   static uint16 guest_start_x, guest_start_y;
   static bool guest_seen, guest_moved, dungeon_digest, restored_digest, host_walk;
   const char *done_host = getenv("ZELDA3_COOP_DONE_HOST");
@@ -491,13 +505,9 @@ bool __wrap_Coop_Frame(uint16 *input) {
   Ppu *ppu = g_zenv.ppu;
   if (!world_map_tick && ppu->mode == 7 && ppu->brightness == 15)
     world_map_tick = tick;
-  if (world_map_tick && tick == world_map_tick + 5)
-    WriteWorldMapDigest(ppu);
   if (!wide_map_tick && world_map_tick && ppu->mode == 7 &&
       g_zenv.dma->channel[6].aAdr == 0xbdcf)
     wide_map_tick = tick;
-  if (wide_map_tick && tick == wide_map_tick + 5)
-    WriteWorldMapDigest(ppu);
   if (world_map_tick && ppu->mode == 1 && ppu->brightness == 15)
     saw_map_exit = true;
   if (guest) {
@@ -508,7 +518,7 @@ bool __wrap_Coop_Frame(uint16 *input) {
     if (ow_tick && tick == ow_tick + 30)
       WriteOverworldDigest(g_zenv.ppu);
     if (FileExists(done_host)) {
-      assert(ow_tick != 0 && wide_map_tick != 0 && saw_map_exit);
+      assert(ow_tick != 0 && guest_pause_frames > 10 && guest_map_pause_frames > 10);
       TouchFile(done_guest);
       SDL_PushEvent(&quit);
       tick++;
@@ -537,8 +547,26 @@ bool __wrap_Coop_Frame(uint16 *input) {
       arrival = tick;
     if (arrival && tick == arrival + 60)
       WriteOverworldDigest(g_zenv.ppu);
-    if (arrival && tick == arrival + 310) {
-      assert(wide_map_tick != 0 && saw_map_exit);
+    if (Coop_HostMenuPaused()) {
+      CoopParty party = Coop_Party();
+      if (paused_submodule != submodule_index) {
+        paused_submodule = submodule_index;
+        paused_frame_counter = frame_counter;
+        paused_party = party;
+      }
+      if (submodule_index == 1)
+        host_pause_frames++;
+      else
+        host_map_pause_frames++;
+      assert(frame_counter == paused_frame_counter);
+      assert(party.x == paused_party.x && party.y == paused_party.y);
+      assert(party.guest_x == paused_party.guest_x && party.guest_y == paused_party.guest_y);
+      assert(!CoopMenu_IsOpen());
+      saw_native_inventory |= submodule_index == 1 && overworld_map_state == 4;
+    }
+    if (arrival && tick == arrival + 355) {
+      assert(saw_native_inventory && host_pause_frames > 10);
+      assert(host_map_pause_frames > 10 && wide_map_tick != 0 && saw_map_exit);
       assert(Coop_Party().host_item == 1 && Coop_Party().guest_item == 2);
       TouchFile(done_host);
     }
@@ -582,25 +610,17 @@ bool __wrap_Coop_Frame(uint16 *input) {
   }
   if (!guest && arrival) {
     switch (tick - arrival) {
-    case 62: direction = 8; check_menu = true; break;
-    case 70: direction = 1; break;
-    case 73: direction = 0x200; check_menu = true; break;
-    case 80: direction = 1; break;
-    case 110:
-      // Still cover the host's legacy Mode 7 state and the guest renderer.
-      saved_module_for_menu = main_module_index;
-      main_module_index = 14;
-      submodule_index = 7;
-      overworld_map_state = 0;
+    case 78: case 115: direction = 8; break;  // original inventory opens and closes with Start
+    case 152: case 225: case 290:
+      direction = 0x200;  // Open, zoom out, then close the original host map.
       break;
-    case 180: case 245: direction = 0x200; break;
     }
   }
   // Fire the second arrow while the first is still in flight.
   if ((!guest && phase >= 5 && phase < 8) ||
       (guest && phase >= 39 && phase < 43))
     direction = 2;  // Y
-  *input = direction;
+  *input = guest && guest_host_menu ? 0x10 : direction;
   bool ok = __real_Coop_Frame(input);
   if (check_menu) {
     assert(CoopMenu_IsOpen());

@@ -32,6 +32,7 @@ static uint8 host_pad[12], guest_pad[12];
 static bool joined, swapped, have_items, moved, active;
 static bool arriving;
 static uint8 held_host, held_guest;
+static uint16 guest_pause_buttons;
 static uint8 start_module;
 static uint16 start_room;
 static int guest_x, guest_y;
@@ -174,6 +175,7 @@ void Coop_ResetPlayers(void) {
   memset(guest_pad, 0, sizeof(guest_pad));
   coop_guest_input = 0;
   held_host = held_guest = 0;
+  guest_pause_buttons = 0;
   Viewport_Select(kViewport_Main);
 }
 
@@ -279,12 +281,23 @@ void Coop_LeaveGuest(void) {
   swapped = false;
 }
 
+bool Coop_IsPausedMenu(uint8 module, uint8 submodule) {
+  return module == 14 && (submodule == 1 || submodule == 3 || submodule == 7);
+}
+
+bool Coop_HostMenuPaused(void) {
+  return coop_role == kSessionRole_Host && Coop_IsPausedMenu(main_module_index, submodule_index);
+}
+
 // Match the game's one-frame NMI input latch on both players.
 void Coop_LatchInput(void) {
   uint8 pad[12];
   memcpy(pad, g_ram + 0xf0, sizeof(pad));
   memcpy(g_ram + 0xf0, guest_pad, sizeof(guest_pad));
-  uint16 keys = coop_guest_input;
+  guest_pause_buttons &= coop_guest_input;
+  if (Coop_HostMenuPaused())
+    guest_pause_buttons = coop_guest_input;
+  uint16 keys = coop_guest_input & ~guest_pause_buttons;
   if ((keys & 0x30) == 0x30) keys ^= 0x30;
   if ((keys & 0xc0) == 0xc0) keys ^= 0xc0;
   NMI_ReadJoypads(keys);
@@ -298,7 +311,6 @@ void Coop_BeginPlayers(void) {
   // local viewport.
   Viewport_Select(kViewport_Main);
   active = moved = false;
-  g_zenv.ppu->player2Count = 0;
   if (!coop_guest_active) {
     joined = false;
     return;
@@ -584,6 +596,11 @@ void Coop_EndPlayers(void) {
     g_zenv.ppu->player2Count = 0;
     return;
   }
+  if (Coop_HostMenuPaused()) {
+    active = false;
+    return;
+  }
+  g_zenv.ppu->player2Count = 0;
   if (active && (!Playing() || Room() != start_room || main_module_index != start_module)) {
     if (main_module_index != 14) {
       if (joined)
