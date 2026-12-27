@@ -17,13 +17,14 @@
 enum {
   kChunk = 1024,
   kInputLoadoutSize = 4,
-  kGameMagic = 0x5a33433a,
+  kGameMagic = 0x5a33433b,
   kJoinGameId = 0,
   kJoinRetryMs = 40,
   kSnapshotRetryMs = 40,
   kSnapshotChunkTimeoutMs = 10000,
   kSnapshotTimeoutMs = 60000,
   kStateTimeoutMs = 6000,    // guest gives up when no state frame arrives
+  kEndRetryWindowMs = 1500,
   kInputRetryMs = 16,        // guest resends its input while waiting
   kResyncRetryMs = 100,      // guest resends a resync request
   kMismatchResyncFrames = 120,  // frames a hash mismatch may outlive the drain
@@ -38,6 +39,7 @@ enum {
   kPacket_Input,   // guest -> host: held buttons + input sequence
   kPacket_State,   // host -> guest: one chunk of a state frame payload
   kPacket_Resync,  // guest -> host: drop the mirrors and rebuild from zero
+  kPacket_End,     // host ended the game, or guest acknowledges it
 };
 
 typedef struct GamePacket {
@@ -53,7 +55,9 @@ bool coop_guest_active;
 uint16 coop_guest_input;
 
 static uint32 game_id;
-static bool host_start_sent;
+static bool host_start_sent, host_ending;
+static uint32 host_end_ms;
+static void HostReleaseGuest(void);
 #ifndef PSP
 static uint32 join_generation;
 static uint32 join_base;
@@ -144,6 +148,10 @@ static void HostReceivePackets(void) {
     int len = ReceivePacketNonBlocking(&in);
     if (len < header || in.magic != kGameMagic || in.reply != 0 || in.game != game_id)
       break;
+    if (host_ending && in.kind == kPacket_End && len == header) {
+      HostReleaseGuest();
+      return;
+    }
     if (in.kind == kPacket_Input &&
         (int32)(in.sequence - guest_input_seq) > 0) {
       guest_input_seq = in.sequence;
@@ -197,7 +205,14 @@ static bool GuestFrame(uint16 input) {
     if (PumpEvents(&last_check))
       return false;
     if (len < header || in.magic != kGameMagic || in.reply != 1 ||
-        in.game != game_id || in.kind != kPacket_State)
+        in.game != game_id)
+      continue;
+    if (in.kind == kPacket_End && len == header) {
+      GamePacket ack = { .magic = kGameMagic, .game = game_id, .kind = kPacket_End };
+      SendPacket(&ack, header);
+      return false;
+    }
+    if (in.kind != kPacket_State)
       continue;
     uint32 seq = in.sequence, total = in.total, off = in.features;
     int n = len - header;
@@ -225,10 +240,21 @@ static bool GuestFrame(uint16 input) {
   return true;
 }
 
+static void HostSendEnd(void) {
+  GamePacket out = { .magic = kGameMagic, .game = game_id, .kind = kPacket_End, .reply = 1 };
+  SendPacket(&out, (int)offsetof(GamePacket, data));
+}
+
 static bool HostFrame(void) {
   PollPspHostSession();
   if (coop_guest_active) {
     HostReceivePackets();
+    if (host_ending) {
+      if (SDL_GetTicks() - host_end_ms >= kEndRetryWindowMs)
+        HostReleaseGuest();
+      else
+        HostSendEnd();
+    }
     coop_music_playing = ZeldaReadMusicPlayingSnapshot();
     return true;
   }
@@ -246,7 +272,7 @@ static bool HostFrame(void) {
 
 static void HostCaptureDialogue(void) {
   uint8 kind = kCoopDialogue_None;
-  if (host_pos.module == 14 && host_pos.submodule == 2)
+  if (Coop_IsGameplayDialogue(host_pos.module, host_pos.submodule))
     kind = kCoopDialogue_Show;
   else if (host_pos.module == 18 && host_pos.submodule == 9)
     kind = kCoopDialogue_GameOver;
@@ -302,12 +328,22 @@ void Coop_HostSendState(void) {
   if (sock < 0)
     return;  // local second keyboard: no peer to stream to
 #endif
+  // Save & Quit switches to the title screen, which has its own tilemaps
+  // and graphics. End the joined game before publishing any of those frames.
+  if (host_ending)
+    return;
+  if (main_module_index == 23 || main_module_index <= 4) {
+    host_ending = true;
+    host_end_ms = SDL_GetTicks();
+    HostSendEnd();
+    return;
+  }
   int header = (int)offsetof(GamePacket, data);
   Coop_CapturePos(&host_pos);
   host_pos.seq = ++state_seq;
   state_tick = state_seq;
   // Retry room setup until input acknowledges a frame from this room.
-  uint8 room_module = host_pos.module == 14 && host_pos.submodule == 2 ?
+  uint8 room_module = Coop_IsGameplayDialogue(host_pos.module, host_pos.submodule) ?
       saved_module_for_menu : host_pos.module;
   if (host_pos.room != last_sent_room || room_module != last_sent_module) {
     room_state_seq = state_seq;
@@ -553,9 +589,9 @@ static bool ReceiveGuestJoin(GamePacket *out) {
   return true;
 }
 
-static void FailHostJoin(void) {
+static void HostReleaseGuest(void) {
   Coop_DisconnectGuest();
-  host_start_sent = false;
+  host_ending = host_start_sent = false;
   game_id = 0;
 #ifdef PSP
   Session_GetPlatformProvider()->HostReopenSlot();
@@ -572,7 +608,7 @@ static bool HostAcceptGuestJoin(const GamePacket *join) {
   uint32 new_game_id = 0x10000000u + (join_base & 0xffffu) + (++join_generation);
 #endif
   if (new_game_id == 0 || new_game_id == kJoinGameId) {
-    FailHostJoin();
+    HostReleaseGuest();
     return false;
   }
   game_id = new_game_id;
@@ -581,7 +617,7 @@ static bool HostAcceptGuestJoin(const GamePacket *join) {
   Coop_ResetPlayers();
   GamePacket first;
   if (!HostSendSnapshot(&first)) {
-    FailHostJoin();
+    HostReleaseGuest();
     return false;
   }
   coop_guest_active = true;
@@ -604,11 +640,7 @@ static void PollPspHostSession(void) {
   const SessionProvider *session = Session_GetPlatformProvider();
   uint32 ev = session->Poll();
   if (ev & (kSessionEvent_GuestLeft | kSessionEvent_Failed)) {
-    if (coop_guest_active)
-      Coop_DisconnectGuest();
-    host_start_sent = false;
-    game_id = 0;
-    session->HostReopenSlot();
+    HostReleaseGuest();
     return;
   }
   if (!coop_guest_active && !host_start_sent && session->GuestReady() && Coop_CanJoin()) {
@@ -636,7 +668,7 @@ bool Coop_Start(SessionRole role) {
   CoopMenu_Reset();
   coop_role = role;
   coop_guest_active = false;
-  host_start_sent = false;
+  host_ending = host_start_sent = false;
   if (!role)
     return true;
   Coop_ResetPlayers();
@@ -732,7 +764,7 @@ void Coop_Stop(void) {
   Session_GetPlatformProvider()->Leave();
   coop_role = kSessionRole_None;
   coop_guest_active = false;
-  host_start_sent = false;
+  host_ending = host_start_sent = false;
   game_id = 0;
   state_seq = 0;
   state_tick = 0;

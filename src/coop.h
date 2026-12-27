@@ -21,6 +21,7 @@ void Coop_LatchInput(void);
 void Coop_ResetPlayers(void);
 void Coop_DisconnectGuest(void);
 bool Coop_CanJoin(void);
+bool Coop_IsGameplayDialogue(uint8 module, uint8 submodule);
 bool Coop_IsPausedMenu(uint8 module, uint8 submodule);
 bool Coop_HostMenuPaused(void);
 void Coop_BeginPlayers(void);

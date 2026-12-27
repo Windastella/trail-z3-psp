@@ -345,6 +345,10 @@ void Coop_LeaveGuest(void) {
   swapped = false;
 }
 
+bool Coop_IsGameplayDialogue(uint8 module, uint8 submodule) {
+  return module == 14 && (submodule == 2 || submodule == 11);
+}
+
 bool Coop_IsPausedMenu(uint8 module, uint8 submodule) {
   return module == 14 && (submodule == 1 || submodule == 3 || submodule == 7);
 }
@@ -1002,7 +1006,7 @@ void Coop_FillRoomCtx(CoopRoomCtx *c) {
   c->room = player_is_indoors ? dungeon_room_index : overworld_screen_index;
   c->module = main_module_index;
   c->submodule = submodule_index;
-  if (c->module == 14 && c->submodule == 2) {
+  if (Coop_IsGameplayDialogue(c->module, c->submodule)) {
     c->module = saved_module_for_menu;
     c->submodule = 0;
   }

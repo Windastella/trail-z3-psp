@@ -606,6 +606,11 @@ Observed in a two-PSP co-op session on the host-authoritative build
   font data for the continue menu. It restores the local gameplay tile data
   when the host leaves Game Over. NMI palette uploads invalidate the PPU
   renderer's color cache so both peers display the same palette fades.
+- **Save & Quit.** The guest sees the host's confirmation dialog. On
+  confirmation, the host ends the joined game before sending title or
+  file-select frames. The guest returns to the launcher. The host retries
+  the end message until acknowledgment or a short timeout, then reopens
+  the guest slot.
 - **Player 2 horizontal clamp is 4:3 sized.** Fixed 2026-12-27: the clamp and
   the out-of-viewport recovery in `Coop_MoveGuest` now use
   `GuestViewportHorizontalBounds` (`ZeldaGetPpuSideSpace` clamped to

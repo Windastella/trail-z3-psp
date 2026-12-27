@@ -16,12 +16,14 @@
 #include "src/variables.h"
 #include "src/hud.h"
 #include "src/misc.h"
+#include "src/messaging.h"
 #include "src/sprite.h"
 #include "src/ancilla.h"
 #include "snes/ppu.h"
 #include "snes/dma.h"
 
 static bool guest, test_carry, carry_bomb, carry_contested;
+static bool test_save_quit, saw_save_menu, dropped_end;
 static int carry_slot = -1;
 static unsigned sends;
 static unsigned bow_shots[2];
@@ -193,6 +195,7 @@ enum {
   kPacket_SnapshotRequest = 3,
   kPacket_SnapshotData = 4,
   kPacket_State = 6,
+  kPacket_End = 8,
   kPacketHeader = 28,
 };
 
@@ -208,6 +211,10 @@ ssize_t __wrap_sendto(int fd, const void *buf, size_t len, int flags,
     reply = ((const uint8 *)buf)[27];
   }
   sends++;
+  if (!guest && test_save_quit && kind == kPacket_End && !dropped_end) {
+    dropped_end = true;
+    return (ssize_t)len;
+  }
   static int dropped;
   if (!guest && kind == kPacket_SnapshotData && reply == 1 && dropped < 2) {
     dropped++;
@@ -429,6 +436,10 @@ static void CheckGuestCarry(void) {
 
 void __real_Coop_EndPlayers(void);
 void __wrap_Coop_EndPlayers(void) {
+  if (test_save_quit) {
+    __real_Coop_EndPlayers();
+    return;
+  }
   if (test_carry) {
     CheckGuestCarry();
     __real_Coop_EndPlayers();
@@ -528,6 +539,11 @@ static unsigned guest_pause_frames, guest_map_pause_frames;
 
 void __real_CoopRender_ApplyPos(const CoopPos *pos);
 void __wrap_CoopRender_ApplyPos(const CoopPos *pos) {
+  if (test_save_quit) {
+    assert(pos->module != 23 && pos->module > 4);
+    saw_save_menu |= pos->module == 14 && pos->submodule == 11 &&
+        pos->dialogue_update == kCoopDialogue_Show;
+  }
   guest_host_menu = Coop_IsPausedMenu(pos->module, pos->submodule);
   if (guest_host_menu) {
     Ppu *ppu = g_zenv.ppu;
@@ -570,6 +586,7 @@ bool __wrap_Coop_Frame(uint16 *input) {
   const char *done_guest = getenv("ZELDA3_COOP_DONE_GUEST");
 
   if (!tick) {
+    test_save_quit = getenv("ZELDA3_COOP_SAVE_QUIT") != NULL;
     const char *carry = getenv("ZELDA3_COOP_CARRY");
     test_carry = carry != NULL;
     carry_contested = carry && !strcmp(carry, "contested-bomb");
@@ -594,6 +611,35 @@ bool __wrap_Coop_Frame(uint16 *input) {
       // Wait for the guest's join request so both loops start together.
       WaitFile(getenv("ZELDA3_COOP_SYNC"), 10000);
     }
+  }
+
+  if (test_save_quit) {
+    assert(tick < 240);
+    if (!guest && tick == 12) {
+      sram_progress_indicator = 1;
+      DisplaySelectMenu();
+    }
+    if (!guest && tick == 100) {
+      assert(main_module_index == 14 && submodule_index == 11);
+      choice_in_multiselect_box = 1;
+      text_render_state = 4;
+    }
+    if (!guest && tick == 140) {
+      assert(main_module_index == 0 && dropped_end && !coop_guest_active);
+      assert(FileExists(done_guest));
+      SDL_Event quit = {.type = SDL_QUIT};
+      SDL_PushEvent(&quit);
+      return true;
+    }
+    *input = 0;
+    unsigned start = SDL_GetTicks();
+    bool ok = __real_Coop_Frame(input);
+    if (!ok) {
+      assert(guest && saw_save_menu && SDL_GetTicks() - start < 1500);
+      TouchFile(done_guest);
+    }
+    tick++;
+    return ok;
   }
 
   if (projectile) {

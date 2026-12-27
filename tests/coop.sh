@@ -45,7 +45,9 @@ run_pair() {
   fi
 }
 
-if [[ ${1-} == --carry ]]; then
+if [[ ${1-} == --save-quit ]]; then
+  ZELDA3_COOP_SAVE_QUIT=1 run_pair save-quit
+elif [[ ${1-} == --carry ]]; then
   ZELDA3_COOP_CARRY=terrain run_pair carry-terrain
   ZELDA3_COOP_CARRY=bomb run_pair carry-bomb
   ZELDA3_COOP_CARRY=contested-bomb run_pair carry-contested-bomb
