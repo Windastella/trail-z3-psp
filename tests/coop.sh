@@ -5,7 +5,7 @@ make -j4 zelda3
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 cc -I. $(sdl2-config --cflags) tests/coop.c src/*.o snes/*.o third_party/gl_core/*.o third_party/opus-1.3.1-stripped/*.o \
-  -Wl,--wrap=Launcher_Run,--wrap=Coop_Start,--wrap=Coop_Frame,--wrap=sendto \
+  -Wl,--wrap=Launcher_Run,--wrap=Coop_Start,--wrap=Coop_Frame,--wrap=Coop_EndPlayers,--wrap=sendto \
   $(sdl2-config --libs) -lm -o "$dir/game"
 for peer in host guest; do
   mkdir -p "$dir/$peer/saves"

@@ -11,10 +11,8 @@
 #include "snes/ppu.h"
 #include "snes/snes_regs.h"
 
-// Guest-side local map renderer: the guest builds the background for the
-// streamed room from its own copy of the game data, then renders only the two
-// player sprites the host positions. Nothing else is drawn (no enemies, NPCs
-// or ancilla), and no VRAM/CGRAM/OAM/map state is streamed.
+// The guest builds the background from its own game data, applies streamed
+// tile patches, and renders sprites at the positions supplied by the host.
 
 static int s_loaded_room = -1;
 static uint8 s_loaded_module;
@@ -36,6 +34,12 @@ static void LoadOverworldOverlayLocal(const CoopPos *p) {
   NMI_UpdateSubscreenOverlay();
   overworld_screen_index = area;
   s_loaded_overlay = ov;
+}
+
+void CoopRender_ResetRoom(void) {
+  s_loaded_room = -1;
+  s_loaded_module = 0;
+  s_loaded_overlay = 0xff;
 }
 
 bool CoopRender_RoomLoaded(void) {
@@ -271,11 +275,11 @@ static void ApplyGuestPlayer(Ppu *ppu, const CoopLinkPose *lp) {
 void CoopRender_ApplyPos(const CoopPos *p) {
   Ppu *ppu = g_zenv.ppu;
   if (p->has_room_ctx) {
-    uint8 mod = p->room_ctx.module;
+    uint8 mod = p->room_ctx.module == 11 ? 9 : p->room_ctx.module;
     if (p->room_ctx.room != s_loaded_room || mod != s_loaded_module) {
       if (mod == 7)
         LoadDungeonRoom(&p->room_ctx);
-      else if (mod == 9 || mod == 11)
+      else if (mod == 9)
         LoadOverworldRoom(&p->room_ctx);
     }
   }
@@ -288,9 +292,18 @@ void CoopRender_ApplyPos(const CoopPos *p) {
       LoadOverworldOverlayLocal(p);
   }
 
+  if (p->has_palette && memcmp(ppu->cgram, p->palette, sizeof(ppu->cgram))) {
+    memcpy(ppu->cgram, p->palette, sizeof(ppu->cgram));
+    ppu->paletteVersion++;
+  }
+
   // Background PPU config exactly as the host renders the room.
   zelda_ppu_write(TM, p->tm);
   zelda_ppu_write(TS, p->ts);
+  zelda_ppu_write(TMW, p->tmw);
+  zelda_ppu_write(TSW, p->tsw);
+  for (int i = 0; i < sizeof(p->windows); i++)
+    zelda_ppu_write(W12SEL + i, p->windows[i]);
   zelda_ppu_write(BGMODE, p->bgmode);
   zelda_ppu_write(MOSAIC, p->mosaic);
   zelda_ppu_write(INIDISP, p->inidisp);
@@ -327,9 +340,10 @@ void CoopRender_ApplyPos(const CoopPos *p) {
   int np = p->tile_patch_count > kCoop_MaxTilePatches ? kCoop_MaxTilePatches : p->tile_patch_count;
   for (int i = 0; i < np; i++) {
     uint16 a = p->tile_patch_addr[i];
-    if (s_loaded_module == 7 && a < 0x2000)
+    if (s_loaded_module == 7 && p->module == 7 && p->room == s_loaded_room && a < 0x2000)
       ppu->vram[a] = p->tile_patch_value[i];
-    else if (s_loaded_module == 9 && a < 0x1000)
+    else if (s_loaded_module == 9 && (p->module == 9 || p->module == 11) &&
+             p->room == s_loaded_room && a < 0x1000)
       dung_bg2[a] = p->tile_patch_value[i];
   }
 

@@ -1,18 +1,9 @@
 #pragma once
 #include "types.h"
 
-// Host->guest streaming for host-authoritative co-op (thin guest).
-// See COOP_HOST_AUTHORITY.md.
-//
-// The guest renders the map itself from its own copy of the game data, so no
-// VRAM, CGRAM, OAM or map state is streamed. The host only sends what the
-// guest cannot derive:
-//   - CoopPos (every frame): camera scroll, the handful of background PPU
-//     registers, the two players' sprite poses, the audio commands the host
-//     NMI consumed, dynamic background flags, and - on the frame a room
-//     changes - the room context needed to rebuild that room locally.
-//   - Nothing else is rendered on the guest (no enemies, NPCs or ancilla).
-//
+// Host-owned scene updates. The guest rebuilds room assets locally and applies
+// host camera, tile patches, and sprite poses without running gameplay.
+
 // Encoded streams are byte-packed. Multi-byte fields are written with
 // memcpy so an unaligned buffer on PSP can never fault.
 
@@ -20,13 +11,15 @@ enum {
   kCoop_MaxLinkSprites = 12,
   kCoop_MaxRoomPatches = 48,
   kCoop_MaxTilePatches = 24,
-  kCoop_MaxOamSprites = 40,     // non-player sprites per frame
-  kCoop_MaxPayload = 1024,   // must fit one GamePacket data area
+  kCoop_MaxOamSprites = 128 - kCoop_MaxLinkSprites,     // non-player sprites per frame
+  kCoop_MaxPayload = 1792,     // large frames span multiple GamePackets
 };
 
 // The two Link sprites as the host computed them: OAM entries plus the
 // inputs that select Link's tile graphics (NMI_PreparePlayerGraphics).
 typedef struct CoopLinkPose {
+  uint16 world_x, world_y;
+  uint8 action;
   uint8 count;
   uint8 x[kCoop_MaxLinkSprites];
   uint8 y[kCoop_MaxLinkSprites];
@@ -74,6 +67,9 @@ typedef struct CoopPos {
   // with). The guest writes them into its own PPU.
   uint8 tm, ts, bgmode, mosaic, inidisp, cgwsel, cgadsub;
   uint8 coldata[3];
+  uint8 has_palette;
+  uint16 palette[256];
+  uint8 windows[7], tmw, tsw;   // W12SEL through WH3, plus screen masks
   uint8 sc[4];                    // BG1SC..BG4SC (tilemap address + size bits)
   uint8 anim_phase;               // animated background tile phase (0..2)
   int16 bg1h, bg1v, bg2h, bg2v;   // BG1/BG2 scroll

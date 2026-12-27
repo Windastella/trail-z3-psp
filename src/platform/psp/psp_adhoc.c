@@ -16,7 +16,7 @@
 enum {
   kAdhocPort = 0x5A33,
   kPktMagic = 0x5A335031u,
-  kPktProtocol = 2,
+  kPktProtocol = 3,
   kGroupPrefixLen = 2,
 };
 

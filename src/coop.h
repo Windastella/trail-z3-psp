@@ -38,8 +38,8 @@ void Coop_LeaveGuest(void);
 void Coop_LocalHud(uint16 *dst);
 
 // Host-authoritative co-op (COOP_HOST_AUTHORITY.md): the guest is a thin
-// client. It streams input upstream, renders the map locally and draws only
-// the two player sprites the host positions.
+// client. It sends input upstream, rebuilds the map locally, and draws the
+// players and scene sprites supplied by the host.
 bool Coop_IsRenderOnlyGuest(void);
 // Host: capture the per-frame position/config packet of the frame that is
 // about to be drawn (camera, background PPU config, the two player poses,

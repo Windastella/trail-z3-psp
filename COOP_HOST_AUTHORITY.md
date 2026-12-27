@@ -28,8 +28,8 @@ model, and phases through 1f below are implemented on
 | Inventory / story progress | Owns (SRAM) | Read-only mirror |
 | Map + inventory menu | Own (pauses only host's screen) | **Private, non-interrupting** |
 | NPC interaction | Resolves for both | Sends press edge; receives result |
-| Rendering | Full | Full render of host-streamed PPU state |
-| Viewport edge | — | Guest is clamped to host viewport (acts as wall) |
+| Rendering | Full | Rebuilds and draws the host view from local assets and streamed scene state |
+| Viewport edge | Clamps Player 2 inside the viewport and teleports Player 2 to the host if already outside | Follows the host-resolved position |
 
 Derived invariants:
 
@@ -70,54 +70,35 @@ or reduced:
 
 ## 3. Protocol (`src/coop_net.c`, `src/coop.h`)
 
-Replace the two-way `ExchangeGameplay` with two independent one-way streams.
+### 3.1 Guest → Host
 
-Implemented packet kinds: `kPacket_Input` (guest → host: held buttons + input
-sequence, resent every ~16 ms while the guest waits) and `kPacket_State`
-(host → guest: one chunk of a `CoopPos` frame, `sequence` = frame seq, `total`
-= payload length, `features` = chunk offset). The host drains its queue
-non-blockingly every tick and streams one frame after its NMI; the guest blocks
-for at least one complete frame per tick and then drains whatever else is
-queued so it never misses a room change. The frame is self-contained
-(latest-wins): no mirrors, no resync, no hashes — a lost packet costs one frame
-of staleness and the next frame repairs it.
+The guest shares Player 2's last known position and requested action, including
+held buttons. The host uses those inputs to resolve movement, actions, collision,
+and interaction. The reported position gives the host context for the request.
+The host's resolved position remains authoritative.
 
-### 3.1 Guest → Host (upstream, ~60 Hz, ~12 B payload)
+`kPacket_Input` carries held buttons, an input sequence, the last applied host
+frame in `total`, and Player 2's last host-resolved coordinates in `features`.
+The host resolves gameplay from its own player state and the requested input.
 
-```c
-typedef struct CoopGuestInput {
-  uint16 buttons;   // held
-  uint16 pressed;   // just-pressed edges (for interact / item use / menu)
-  uint8  loadout[6];// y, x, l, r, bottle, current
-  uint8  seq;       // ack / sequence
-} CoopGuestInput;
-```
+### 3.2 Host → Guest
 
-- No position, no camera, no transition request.
-- Host derives the guest's movement from `buttons` in its own tick.
-- `loadout` is the guest's local equipment selection (see §6).
-- Phase 1 carries only `input` (held buttons) + `sequence` in `GamePacket`;
-  pressed edges and `loadout` arrive with the guest menu in Phase 3.
-
-### 3.2 Host → Guest (downstream)
-
-Tiered by update rate (see §4 for contents):
-
-- **Per-frame state frame** (~60 Hz): PPU register subset, OAM, CGRAM delta,
-  `player2*` sprite arrays, HUD/health deltas, guest position echo.
-- **VRAM delta** (changed runs; bursts on transitions).
-- **SRAM delta** (8 KB mirror deltas; feeds guest menu).
-- **Events** (on trigger, reliable): dialogue text, cutscene/transition commit,
-  pickup/damage result, NPC-interaction result, music/area change.
+The host sends the resolved positions and actions of both players, plus the
+positions and actions of enemies visible in the host viewport. The host also
+sends the camera and scene state for the same frame. An action includes its
+visible pose, animation, and effects. The guest uses these updates to draw
+enemies as the host sees them. The current `kPacket_State` carries `CoopPos`,
+which represents player poses as positioned sprites and graphics selectors
+and sends enemy poses as sprite entries.
 
 ### 3.3 Ordering & reliability
 
-- Add a monotonic `sequence` + `tick` to both streams.
-- Per-frame state: unreliable, latest-wins; the guest applies the newest frame.
-- Transitions and events: reliable/ordered via a small resend cache (reuse the
-  existing `last_reply` retransmit idea in `coop_net.c:144-146`).
-- On sequence gap or timeout, the guest requests a fresh full state frame
-  (VRAM full + snapshot-equivalent). Host can resend.
+- Apply complete host frames in sequence order and discard older frames.
+- Resend room context until the guest acknowledges a frame from that room.
+- Refresh dynamic tile changes with their current values, including when a tile
+  returns to its original value.
+- End the guest session on a state timeout. The host continues solo and
+  reopens the slot.
 
 ### 3.4 Join / mid-game snapshot (unchanged)
 
@@ -127,22 +108,33 @@ and `ZeldaSaveSnapshot` / `ZeldaLoadSnapshot` (`src/zelda_rtl.c:933-956`). This
 remains the initial sync. After join, steady state uses the delta streams above
 instead of a full 200 KB snapshot.
 
-## 4. Thin-guest stream (`src/coop_state.{h,c}`, `src/coop_render.{h,c}`)
+## 4. Guest rendering proposal
 
-The first cut streamed the full render state (PPU registers, OAM, CGRAM,
-HDMA table, VRAM/SRAM deltas). Testing showed that approach produces guest
-artifacts: VRAM deltas are budgeted so the guest trails during room
-transitions, and any resync wipes the screen. It also cost ~700 B/frame.
+The guest renders the host's view of the scene, with the host as Player 1 and
+the guest as Player 2. The host owns all gameplay logic, including both
+players' movement and actions, collision, enemy and NPC behavior, dynamic
+background changes, and room transitions. The host also controls the shared
+camera. The guest sends input and renders the scene from the state the host
+resolves.
 
-The model was therefore flipped to a **thin guest**:
+1. Exchange player positions and actions. The guest reports Player 2's last
+   known position and requested action. The host sends both players' resolved
+   positions and actions.
+2. Receive the host's positions and actions for visible enemies.
+3. Render the static background from the host player's viewpoint.
+4. Render dynamic backgrounds using the host's scene state and viewpoint.
+5. Render enemies and NPCs as they appear to the host player.
+6. Render Player 2's resolved position and action in the same viewport.
 
-- The guest **renders the map itself** from its own copy of the game data. No
-  VRAM, CGRAM, OAM or map state is streamed.
-- The host streams **only positions/config**, ~200 B/frame (was ~700 B).
-- The guest renders **only the two player sprites**. No enemies, NPCs,
-  ancilla or overlays are drawn on the guest.
+| Scene element | Guest rendering requirement |
+|---|---|
+| Static background | Rebuild the host's current room or overworld screen from local assets. Use the host's camera, layer configuration, and palette. |
+| Dynamic background | Match the host's visible tile changes, animation, scrolling layers, overlays, and lighting. A door, moving block, or temporary effect follows the host's state through activation and restoration. |
+| Enemies and NPCs | Draw the enemies and NPCs visible to the host with the host's positions, animations, visibility, and layer priority. Apply the same rule to their visible effects. |
+| Player 1 | Draw the host's resolved pose and action in the host viewport. |
+| Player 2 | Draw the guest's host-resolved pose and action in the same viewport, with independent player graphics and the correct scene priority. |
 
-### 4.1 `CoopPos` (every frame, ~200 B)
+### 4.1 Current `CoopPos` frame
 
 ```
 u32 seq
@@ -153,20 +145,25 @@ u8  tm, ts, bgmode, mosaic, inidisp, cgwsel, cgadsub
 u8  coldata[3], sc[4] (BG1SC..BG4SC), anim_phase
 i16 bg1h, bg1v, bg2h, bg2v            // camera scroll
 u8  extra_left, extra_right, extra_bottom
-CoopLinkPose host, guest              // 12 OAM entries + Link gfx selector
+CoopLinkPose host, guest              // world position, action, OAM and graphics
+u8  windows[7], tmw, tsw               // window selectors, bounds and masks
 u8  host_oam_base                     // host Link's OAM slot
-u8  oam_count; (slot, x, y, chr, attr, ext)[40]  // other visible sprites
+u8  oam_count; (slot, x, y, chr, attr, ext)[116]  // other visible sprites
 u8  music, sfx_ambient, sfx1, sfx2    // audio commands the host NMI consumed
 u8  tile_patch_count; (u16 addr, u16 value)[24]  // dynamic background patches
-u8  has_room_ctx; CoopRoomCtx room_ctx // only when the room changed
+u8  has_palette; u16 palette[256]      // on change and with room context
+u8  has_room_ctx; CoopRoomCtx room_ctx // retried until acknowledged
 ```
 
-`CoopLinkPose` carries Link's 12 sprite entries (x, y, charnum, attr, extended
+`CoopLinkPose` carries the host-resolved world coordinates and action state
+along with Link's 12 sprite entries (x, y, charnum, attr, extended
 bits) plus the `link_dma_*` inputs that select Link's tile graphics
 (`NMI_PreparePlayerGraphics`), so each device picks the same tiles from its own
 `kLinkGraphics`. The host player's sprites go to the host's OAM slots
 (`host_oam_base`); every other visible sprite (enemies, ancilla, effects) is
-listed with its slot so the guest's OAM is an exact copy of the host's.
+listed with its slot. Frames can carry all 116 slots outside the host player’s
+12 slots and use multiple packets when needed. The host also sends window
+registers and retries palette updates until acknowledged.
 
 ### 4.2 Room context (`CoopRoomCtx`, room change only)
 
@@ -176,9 +173,8 @@ entrance_pos (ow_entrance_value), patch_count + up to 48 (addr, value) map16
 patches` (about 16 B for a dungeon room, up to ~210 B in the overworld when the
 screen has memorized changes).
 
-Sent once per room so the guest can rebuild that room locally; it is the only
-"map state" on the wire and it is far smaller than the room's tile data. The
-patches are the host's `memorized_tile_addr/value` (opened doors, destroyed
+The host repeats this context until the guest acknowledges a frame from the
+room. The patches are the host's `memorized_tile_addr/value` (opened doors, destroyed
 rocks, event overlays, the dungeon-exit tile).
 
 ### 4.3 Guest renderer (`src/coop_render.c`)
@@ -204,15 +200,16 @@ rocks, event overlays, the dungeon-exit tile).
   Rain is that BG1 overlay blended over BG2 (`TS`/`CGADSUB`) and scrolled by the
   streamed BG1 offsets — without it the guest blended stale BG1 data.
 - **Sprites**: the host player at the host's OAM slots, the guest player in the
-  `player2` buffers, and every other visible OAM entry (enemies, ancilla,
-  effects) at its host slot, so the guest draws what the host draws.
+  `player2` buffers, and streamed visible OAM entries (enemies, NPCs,
+  ancilla, effects) at their host slots.
 - **Every frame** (`CoopRender_ApplyPos`): write the streamed background PPU
   registers with `zelda_ppu_write` (TM/TS/BGMODE/MOSAIC/INIDISP/CGWSEL/CGADSUB/
   COLDATA/BG1SC..BG4SC/BG1..2 HOFS/VOFS), side space, the animated-tile phase
   (copies `g_ram[0xa680 + phase*0x400]` into `animated_tile_vram_addr` like
   `NMI_DoUpdates`), the two player poses, and the audio commands. HDMA/IRQ are
-  forced off (no HDMA effects on the guest).
-- **Host player**: 12 entries in `ppu->oam` at slots 0..11 + Link's tiles
+  disabled in the current guest renderer. Scanline effects and per-frame
+  sprite graphics updates remain gaps in host-view parity.
+- **Host player**: 12 entries in `ppu->oam` starting at `host_oam_base` + Link's tiles
   uploaded into VRAM (the same copies `NMI_DoUpdates` does).
 - **Guest player**: the private `ppu->player2Oam/player2Tiles/player2Sizes`
   buffers (both Links share the same OAM charnums).
@@ -232,6 +229,12 @@ are identical. The harness also asserts the guest loaded the room
 the guest's walk, that snapshot retransmits still work, and that the guest's
 SRAM stays untouched.
 
+For render parity, compare both peers at the same host frame. Check a room
+transition, a dynamic tile changing and returning to its original value, an
+animated overlay or lighting effect, and a moving enemy or NPC crossing a
+background layer. Move both players in opposite directions and verify their
+actions and poses appear together while the camera follows Player 1.
+
 ## 5. Guest movement authority + viewport clamp
 
 In `src/coop.c` (host side only), replace the lockstep guest simulation with a
@@ -241,19 +244,24 @@ single resolver invoked from the host's normal gameplay tick:
 2. Run the guest player update from `coop_guest_input` using the existing
    `Coop_EnterGuest` / `Link_Main` / `Coop_LeaveGuest` player-register swap, but
    with the host's single camera/scroll (no `MapScroll`, no `Viewport_Select`).
-3. **Clamp** the guest to the host viewport after movement:
-   - `x ∈ [BG2HOFS_copy2 + inset, BG2HOFS_copy2 + 256 - inset]`
-   - `y ∈ [BG2VOFS_copy2 + inset, BG2VOFS_copy2 + height - inset]`
-   - `inset` ≈ sprite half-size; clamp position and zero the blocked velocity.
-   - Clamp bounds recomputed each tick as the host scrolls.
-4. **Never run guest transitions.** Remove from the guest path:
+3. **Clamp normal movement** at the edge of the host viewport:
+   - `x ∈ [BG2HOFS_copy2, BG2HOFS_copy2 + 255]`
+   - `y ∈ [BG2VOFS_copy2, BG2VOFS_copy2 + height - 1]`
+   - Clamp the player position and zero velocity on the blocked axis.
+   - Recompute bounds each tick as the host scrolls.
+4. **Recover an out-of-bounds guest.** If Player 2 is already outside the
+   current host viewport, including when the host camera scrolls away, the
+   host teleports Player 2 to the host player's current position and streams
+   the corrected position to the guest. Allow initial overlap so both players
+   can move away.
+5. **Never run guest transitions.** Remove from the guest path:
    - `Dungeon_TryScreenEdgeTransition()` (`src/dungeon.c:6528-6529` region)
    - `Overworld_UseEntrance()`, `OverworldHandleTransitions()`,
      `ScrollAndCheckForSOWExit()` (`src/overworld.c` `Module09_Overworld`)
    - door/stairs/edge triggers sourced from guest input.
    The guest still follows the host's transition automatically because the host
    simulates it and streams the resulting state.
-5. Guest menu open: guest sends zeroed movement input; host sees the guest stand
+6. Guest menu open: guest sends zeroed movement input; host sees the guest stand
    still. No `main_module_index = 14` handoff.
 
 Edge cases to handle: host-initiated room change respawns the guest at the
@@ -337,6 +345,8 @@ lockstep/party behavior (`tests/coop.c:102-136`). Rewrite for the new model:
   (or selected PPU/VRAM words) between host and guest; assert they match.
 - **Guest clamped at edge**: drive guest toward the viewport edge; assert guest
   position is clamped, host position unchanged, and both agree on the guest echo.
+- **Out-of-bounds recovery**: scroll the host viewport past Player 2 and verify
+  that both devices show Player 2 at the host player's current position.
 - **Guest cannot transition**: hold guest toward a screen edge / door / stair;
   assert the host does not change room from guest input; assert guest follows a
   host-initiated transition.
@@ -367,9 +377,8 @@ up automatically by the wildcard build (`Makefile:2`).
   the legacy follow-the-guest path until they move to host control.
 
 **Still open from the plan:** the guest menu (map + inventory) is not yet
-private/non-interrupting (§6), and the host viewport clamp (§5) still needs the
-final movement-resolver pass, though the guest is already render-clipped to the
-host viewport and cannot start transitions.
+private/non-interrupting (§6). The host applies viewport clamping and
+out-of-bounds recovery (§5).
 
 ## 11. Phasing (each phase keeps the build green; testable)
 
@@ -430,16 +439,15 @@ host viewport and cannot start transitions.
     the room changed (`ppu->vram[0..0x2000)` for dungeons, `dung_bg2[0..0x1000)`
     for the overworld) and streams up to 24 words per frame that differ from it
     (`CoopPos.tile_patch_*`): doors, torches, water, pushed blocks, overlays.
-    The patches are absolute (against the room-entry background), so a dropped
-    frame is repaired by the next one — no acks, no resync. On the overworld the
-    guest patches `dung_bg2` before rebuilding the visible ring. `tests/coop.c`
+    Changed tiles are refreshed with absolute values, including restored tiles.
+    On the overworld the guest patches `dung_bg2` before rebuilding the visible
+    ring. `tests/coop.c`
     flips a tile on the host mid-session and checks the guest's digest matches.
 - **Phase 1e — overworld ambient overlay + enemies.**
   - **Done:** `overlay_id` is streamed and the guest rebuilds the overlay's BG1
     tilemap locally (fixes the rain rendering: it was blending stale BG1).
-    Every visible non-player OAM entry (enemies, ancilla, effects) is streamed
-    with its OAM slot and the host player is drawn at the host's slot, so the
-    guest's OAM is an exact copy of the host's. `tests/coop.sh` compares the
+    Up to 116 visible non-player OAM entries (enemies, NPCs, ancilla, effects)
+    are streamed with their host slots. `tests/coop.sh` compares the
     visible-OAM digest (with a synthetic moving enemy) and the overlay's BG1
     tilemap digest for the rain screen. The Linux `Makefile` now tracks header
     dependencies (`-MMD -MP`), which had been silently leaving stale objects.
@@ -483,7 +491,7 @@ host viewport and cannot start transitions.
     the screen's map16 every frame (`BuildOverworldRing`). The room context now
     carries `ow_entrance_value` and the host's memorized map16 patches (opened
     doors, destroyed rocks, event overlays, the dungeon-exit tile) — up to 48
-    words, sent once per room. `tests/coop.sh` compares both the dungeon and the
+    words, retried until the guest acknowledges the room. `tests/coop.sh` compares both the dungeon and the
     overworld digests (tilemaps/CHR/CGRAM/BG config, overworld map16 + visible
     ring).
 - **Phase 2 — movement resolver + clamp.** Host resolves guest movement from

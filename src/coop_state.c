@@ -42,6 +42,9 @@ static bool RBytes(Rd *r, void *dst, size_t n) {
 }
 
 static void WriteLinkPose(Wr *w, const CoopLinkPose *p) {
+  W16(w, p->world_x);
+  W16(w, p->world_y);
+  W8(w, p->action);
   W8(w, p->count);
   for (int i = 0; i < kCoop_MaxLinkSprites; i++) {
     W8(w, p->x[i]);
@@ -63,7 +66,10 @@ static void WriteLinkPose(Wr *w, const CoopLinkPose *p) {
 }
 
 static bool ReadLinkPose(Rd *r, CoopLinkPose *p) {
-  bool ok = R8(r, &p->count);
+  bool ok = R16(r, &p->world_x);
+  ok &= R16(r, &p->world_y);
+  ok &= R8(r, &p->action);
+  ok &= R8(r, &p->count);
   for (int i = 0; i < kCoop_MaxLinkSprites && ok; i++) {
     ok &= R8(r, &p->x[i]);
     ok &= R8(r, &p->y[i]);
@@ -147,6 +153,9 @@ int CoopPos_Encode(const CoopPos *in, uint8 *out, int cap) {
   W8(&w, in->cgwsel);
   W8(&w, in->cgadsub);
   WBytes(&w, in->coldata, sizeof(in->coldata));
+  WBytes(&w, in->windows, sizeof(in->windows));
+  W8(&w, in->tmw);
+  W8(&w, in->tsw);
   WBytes(&w, in->sc, sizeof(in->sc));
   W8(&w, in->anim_phase);
   W16(&w, (uint16)in->bg1h);
@@ -181,6 +190,9 @@ int CoopPos_Encode(const CoopPos *in, uint8 *out, int cap) {
     W16(&w, in->tile_patch_addr[i]);
     W16(&w, in->tile_patch_value[i]);
   }
+  W8(&w, in->has_palette);
+  if (in->has_palette)
+    WBytes(&w, in->palette, sizeof(in->palette));
   W8(&w, in->has_room_ctx);
   if (in->has_room_ctx)
     WriteRoomCtx(&w, &in->room_ctx);
@@ -204,6 +216,9 @@ int CoopPos_Decode(const uint8 *in, int len, CoopPos *out) {
   ok &= R8(&r, &out->cgwsel);
   ok &= R8(&r, &out->cgadsub);
   ok &= RBytes(&r, out->coldata, sizeof(out->coldata));
+  ok &= RBytes(&r, out->windows, sizeof(out->windows));
+  ok &= R8(&r, &out->tmw);
+  ok &= R8(&r, &out->tsw);
   ok &= RBytes(&r, out->sc, sizeof(out->sc));
   ok &= R8(&r, &out->anim_phase);
   ok &= R16(&r, &t16); out->bg1h = (int16)t16;
@@ -238,7 +253,11 @@ int CoopPos_Decode(const uint8 *in, int len, CoopPos *out) {
     ok &= R16(&r, &out->tile_patch_addr[i]);
     ok &= R16(&r, &out->tile_patch_value[i]);
   }
-  ok &= R8(&r, &out->has_room_ctx);
+  if (!ok || !R8(&r, &out->has_palette))
+    return -1;
+  if (out->has_palette && !RBytes(&r, out->palette, sizeof(out->palette)))
+    return -1;
+  ok = R8(&r, &out->has_room_ctx);
   if (!ok)
     return -1;
   if (out->has_room_ctx && !ReadRoomCtx(&r, &out->room_ctx))

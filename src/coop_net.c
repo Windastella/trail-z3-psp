@@ -1,3 +1,4 @@
+#include "snes/ppu.h"
 #include <SDL.h>
 #include "coop.h"
 #include "coop_render.h"
@@ -12,7 +13,7 @@
 // the live SNES snapshot from the host, then the host streams deltas from it.
 enum {
   kChunk = 1024,
-  kGameMagic = 0x5a334332,
+  kGameMagic = 0x5a334333,
   kJoinGameId = 0,
   kJoinRetryMs = 40,
   kSnapshotRetryMs = 40,
@@ -60,6 +61,9 @@ static uint8 pos_payload[kCoop_MaxPayload];
 static uint32 state_seq;      // host: frames sent
 static uint32 state_tick;     // host: last sent, guest: last applied
 static uint32 guest_input_seq;
+static uint32 guest_state_ack, room_state_seq, palette_state_seq;
+static bool room_ctx_pending;
+static uint32 guest_position;
 static int16 last_sent_room = -1;
 static uint8 last_sent_module = 0xff;
 
@@ -117,6 +121,8 @@ static void SendGuestInput(uint16 input) {
   out.game = game_id;
   out.kind = kPacket_Input;
   out.sequence = ++guest_input_seq;
+  out.features = guest_position;  // last resolved Player 2 position
+  out.total = state_tick;  // last host state applied
   out.input = input;
   out.reply = 0;
   SendPacket(&out, (int)offsetof(GamePacket, data));
@@ -133,17 +139,20 @@ static void HostReceivePackets(void) {
     if (in.kind == kPacket_Input &&
         (int32)(in.sequence - guest_input_seq) > 0) {
       guest_input_seq = in.sequence;
+      guest_state_ack = in.total;
       coop_guest_input = in.input;
     }
   }
 }
 
-static void GuestApplyPacket(uint32 seq, int len) {
+static bool GuestApplyPacket(uint32 seq, int len) {
   CoopPos p;
-  if (CoopPos_Decode(asm_payload, len, &p) < 0 || p.seq != seq)
-    return;
+  if (CoopPos_Decode(asm_payload, len, &p) != len || p.seq != seq)
+    return false;
   state_tick = p.seq;
+  guest_position = p.guest.world_x | ((uint32)p.guest.world_y << 16);
   CoopRender_ApplyPos(&p);
+  return true;
 }
 
 // Guest: assemble + apply host frames. Blocks until at least one complete
@@ -180,7 +189,8 @@ static bool GuestFrame(uint16 input) {
       continue;
     uint32 seq = in.sequence, total = in.total, off = in.features;
     int n = len - header;
-    if (total == 0 || total > sizeof(asm_payload) || off > total ||
+    if ((int32)(seq - state_tick) <= 0 || total == 0 ||
+        total > sizeof(asm_payload) || off > total ||
         off + (uint32)n > total)
       continue;
     if (seq != asm_seq || off != (uint32)asm_have) {
@@ -190,14 +200,15 @@ static bool GuestFrame(uint16 input) {
       asm_total = total;
       asm_have = 0;
     }
+    if (total != asm_total)
+      continue;
     memcpy(asm_payload + off, in.data, (size_t)n);
     asm_have += n;
     if ((uint32)asm_have != asm_total)
       continue;
     asm_seq = 0;
     asm_have = 0;
-    GuestApplyPacket(seq, (int)total);
-    applied = true;
+    applied |= GuestApplyPacket(seq, (int)total);
   }
   return true;
 }
@@ -232,16 +243,26 @@ void Coop_HostSendState(void) {
   Coop_CapturePos(&host_pos);
   host_pos.seq = ++state_seq;
   state_tick = state_seq;
-  // The room context goes out once per room: that is all the guest needs to
-  // rebuild the room's background locally.
+  // Retry room setup until input acknowledges a frame from this room.
   if (host_pos.room != last_sent_room || host_pos.module != last_sent_module) {
-    host_pos.has_room_ctx = 1;
-    Coop_FillRoomCtx(&host_pos.room_ctx);
+    room_state_seq = state_seq;
+    room_ctx_pending = true;
     last_sent_room = (int16)host_pos.room;
     last_sent_module = host_pos.module;
-  } else {
-    host_pos.has_room_ctx = 0;
+  } else if ((int32)(guest_state_ack - room_state_seq) >= 0) {
+    room_ctx_pending = false;
   }
+  host_pos.has_room_ctx = room_ctx_pending;
+  if (room_ctx_pending)
+    Coop_FillRoomCtx(&host_pos.room_ctx);
+  // Repeat the latest palette until the guest has applied it. Room setup can
+  // reload the local palette, so include the authoritative palette with it.
+  const uint16 *palette = g_zenv.ppu->cgram;
+  if (state_seq == 1 || memcmp(host_pos.palette, palette, sizeof(host_pos.palette))) {
+    memcpy(host_pos.palette, palette, sizeof(host_pos.palette));
+    palette_state_seq = state_seq;
+  }
+  host_pos.has_palette = room_ctx_pending || (int32)(guest_state_ack - palette_state_seq) < 0;
   int n = CoopPos_Encode(&host_pos, pos_payload, (int)sizeof(pos_payload));
   if (n <= 0)
     return;
@@ -500,7 +521,7 @@ static bool HostAcceptGuestJoin(const GamePacket *join) {
   guest_input_seq = first.sequence;
   // Force a room context on the first frame so the guest loads the room the
   // snapshot left it in.
-  state_tick = 0;
+  state_seq = state_tick = guest_state_ack = 0;
   last_sent_room = -1;
   last_sent_module = 0xff;
   return true;
@@ -529,6 +550,8 @@ static void PollPspHostSession(void) {
 // Guest: the loaded snapshot left ppu/dma/g_ram equal to the host's state at
 // join time, which is the baseline the host's deltas are relative to.
 static void GuestInitState(void) {
+  CoopRender_ResetRoom();
+  guest_position = 0;
   state_seq = 0;
   state_tick = 0;
   guest_input_seq = 0;

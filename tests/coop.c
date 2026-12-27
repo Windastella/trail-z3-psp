@@ -150,6 +150,7 @@ static void WriteOverworldDigest(Ppu *pp) {
 enum {
   kPacket_SnapshotRequest = 3,
   kPacket_SnapshotData = 4,
+  kPacket_State = 6,
   kPacketHeader = 28,
 };
 
@@ -169,6 +170,14 @@ ssize_t __wrap_sendto(int fd, const void *buf, size_t len, int flags,
   if (!guest && kind == kPacket_SnapshotData && reply == 1 && dropped < 2) {
     dropped++;
     return (ssize_t)len;
+  }
+  // Lose the first room context along with its state frame.
+  if (!guest && kind == kPacket_State) {
+    static bool dropped_room;
+    if (!dropped_room) {
+      dropped_room = true;
+      return (ssize_t)len;
+    }
   }
   if (guest && kind == kPacket_SnapshotRequest) {
     static int dup;
@@ -224,11 +233,28 @@ static void HostSetupTestState(void) {
   memset(g_ram + 0xf0, 0, 12);
 }
 
+void __real_Coop_EndPlayers(void);
+void __wrap_Coop_EndPlayers(void) {
+  // Force an offscreen position before the host prepares the frame.
+  bool displaced = Coop_StateTick() == 30;
+  if (displaced) {
+    assert(Coop_EnterGuest());
+    link_x_coord = BG2HOFS_copy2 + 256;
+    Coop_LeaveGuest();
+  }
+  __real_Coop_EndPlayers();
+  if (displaced) {
+    CoopParty party = Coop_Party();
+    assert(party.guest_x == party.x && party.guest_y == party.y);
+    assert(g_zenv.ppu->player2Count > 0);
+  }
+}
+
 bool __real_Coop_Frame(uint16 *input);
 bool __wrap_Coop_Frame(uint16 *input) {
   static unsigned tick, arrival, ow_tick;
   static uint16 guest_start_x, guest_start_y;
-  static bool guest_seen, guest_moved, dungeon_digest, host_walk;
+  static bool guest_seen, guest_moved, dungeon_digest, restored_digest, host_walk;
   const char *done_host = getenv("ZELDA3_COOP_DONE_HOST");
   const char *done_guest = getenv("ZELDA3_COOP_DONE_GUEST");
 
@@ -261,6 +287,18 @@ bool __wrap_Coop_Frame(uint16 *input) {
       assert(g_zenv.ppu->player2Count > 0);
     }
   }
+  // Compare the map after the temporary tile change has been undone.
+  if (!restored_digest && Coop_StateTick() >= kDungeonDigestSeq + 3) {
+    restored_digest = true;
+    const char *path = getenv("ZELDA3_COOP_BGDIGEST");
+    FILE *f = path ? fopen(path, "a") : NULL;
+    if (f) {
+      fprintf(f, "restored tile=%04x\n", g_zenv.ppu->vram[0x1234 / 2]);
+      fclose(f);
+    }
+  }
+  if (!guest && Coop_StateTick() == kDungeonDigestSeq)
+    g_zenv.ppu->vram[0x1234 / 2] ^= 0x0001;
   if (!guest && tick >= 6) {
     // A moving enemy sprite on the host (OAM slot 60): the guest must draw it.
     OamEnt *e = &oam_buf[60];

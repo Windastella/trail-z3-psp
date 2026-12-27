@@ -9,6 +9,9 @@ static uint8 buf[kCoop_MaxPayload];
 
 static void FillLinkPose(CoopLinkPose *p, uint8 count, uint8 seed) {
   p->count = count;
+  p->world_x = 0x345 + seed;
+  p->world_y = 0x987 - seed;
+  p->action = seed + 1;
   for (int i = 0; i < kCoop_MaxLinkSprites; i++) {
     p->x[i] = (uint8)(0x40 + seed + i);
     p->y[i] = (uint8)(0x80 - seed + i);
@@ -47,6 +50,8 @@ int main(void) {
   for (int i = 0; i < 4; i++)
     a.sc[i] = (uint8)(0x13 + i);
   a.anim_phase = 2;
+  a.windows[3] = 42;
+  a.tmw = 17;
   a.bg1h = -77;
   a.bg1v = 272;
   a.bg2h = 256;
@@ -114,6 +119,19 @@ int main(void) {
   assert(CoopPos_Decode(buf, n3 - 1, &b) == -1);
   assert(CoopPos_Decode(buf, 3, &b) == -1);
   assert(CoopPos_Encode(&a, buf, 16) == -1);
+
+  // A busy screen and a room context must fit the reassembly buffer.
+  a.has_palette = 1;
+  a.palette[255] = 0x7fff;
+  a.oam_count = kCoop_MaxOamSprites;
+  a.tile_patch_count = kCoop_MaxTilePatches;
+  a.has_room_ctx = 1;
+  a.room_ctx.patch_count = kCoop_MaxRoomPatches;
+  int busy = CoopPos_Encode(&a, buf, sizeof(buf));
+  assert(busy > 1024);
+  memset(&b, 0, sizeof(b));
+  assert(CoopPos_Decode(buf, busy, &b) == busy);
+  assert(memcmp(&a, &b, sizeof(a)) == 0);
 
   printf("ok\n");
   return 0;

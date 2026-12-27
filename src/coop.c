@@ -349,6 +349,22 @@ void Coop_BeginPlayers(void) {
   active = true;
 }
 
+// Called with Player 2's registers live and the host's camera selected.
+static bool RecoverGuestOutsideViewport(void) {
+  int x = (int16)(link_x_coord - BG2HOFS_copy2);
+  int y = (int16)(link_y_coord - BG2VOFS_copy2);
+  int height = (g_zenv.ppu->renderFlags & kPpuRenderFlags_Height240) ? 240 : 224;
+  if ((unsigned)x < 256 && (unsigned)y < (unsigned)height)
+    return false;
+
+  // Restore the host's location and movement state while retaining Player 2's
+  // own facing and equipment.
+  uint8 facing = link_direction_facing;
+  PlayerRegisters(&host, true);
+  link_direction_facing = facing;
+  return true;
+}
+
 void Coop_MoveGuest(void) {
   if (!coop_guest_active) {
     Viewport_Select(kViewport_Main);
@@ -360,6 +376,13 @@ void Coop_MoveGuest(void) {
       flag_is_link_immobilized || !Coop_EnterGuest())
     return;
   moved = true;
+  if (RecoverGuestOutsideViewport()) {
+    Viewport_Save(&s_viewports[kViewport_Guest]);
+    SaveMapScroll(&guest_map_scroll);
+    Coop_LeaveGuest();
+    return;
+  }
+  int camera_x = BG2HOFS_copy2, camera_y = BG2VOFS_copy2;
   // Simulate the guest in its own viewport.
   Viewport_Select(kViewport_Guest);
   if ((filtered_joypad_H & 0x10) && !flag_block_link_menu && !flag_custom_spell_anim_active) {
@@ -384,6 +407,21 @@ void Coop_MoveGuest(void) {
   Hud_ValidateLoadout();
   Hud_HandleItemSwitchInputs();
   Link_Main();
+  if (Playing() && Room() == start_room) {
+    int height = (g_zenv.ppu->renderFlags & kPpuRenderFlags_Height240) ? 240 : 224;
+    int x = (int16)(link_x_coord - camera_x);
+    int y = (int16)(link_y_coord - camera_y);
+    int clamped_x = IntMin(IntMax(x, 0), 255);
+    int clamped_y = IntMin(IntMax(y, 0), height - 1);
+    if (clamped_x != x) {
+      link_x_coord = camera_x + clamped_x;
+      link_subpixel_x = link_actual_vel_x = link_x_vel = 0;
+    }
+    if (clamped_y != y) {
+      link_y_coord = camera_y + clamped_y;
+      link_subpixel_y = link_actual_vel_y = link_y_vel = 0;
+    }
+  }
   if (Playing() && Room() == start_room) {
     if (player_is_indoors) {
       Dungeon_HandleCamera();
@@ -495,6 +533,7 @@ static void Coop_ProjectGuestView(int link_oam_base) {
 // Link tile-graphics selector for the guest player, captured while the guest's
 // registers are live (PrepareGuestSprites) so the guest can pick the same
 // tiles locally.
+static uint8 guest_action;
 static uint16 guest_dma_graphics_index, guest_dma_var1, guest_dma_var2;
 static uint8 guest_dma_var3, guest_dma_var4, guest_dma_var5, guest_dma_pushed_blocks;
 static uint16 guest_dma_var6, guest_dma_var7, guest_dma_travel_bird;
@@ -509,6 +548,7 @@ static void PrepareGuestSprites(void) {
     oam_buf[i].y = 0xf0;
   LinkOam_Main();
   NMI_PreparePlayerGraphics();
+  guest_action = link_player_handler_state;
   guest_dma_graphics_index = link_dma_graphics_index;
   guest_dma_var1 = link_dma_var1;
   guest_dma_var2 = link_dma_var2;
@@ -594,8 +634,14 @@ void Coop_EndPlayers(void) {
     for (int i = base; i < base + 12; i++)
       host_sprite_visible |= ClipPlayerOam(&oam_buf[i], &bytewise_extended_oam[i], x, y);
   }
-  if (moved && Coop_EnterGuest()) {
-    PrepareGuestSprites();
+  if (Coop_EnterGuest()) {
+    bool recovered = RecoverGuestOutsideViewport();
+    if (recovered) {
+      Viewport_Save(&s_viewports[kViewport_Guest]);
+      SaveMapScroll(&guest_map_scroll);
+    }
+    if (moved || recovered)
+      PrepareGuestSprites();
     Coop_LeaveGuest();
   }
 }
@@ -688,11 +734,10 @@ static void CaptureGuestPose(CoopLinkPose *p) {
   CaptureGuestPoseInputs(p);
 }
 
-// Host: mirror of the background the guest built when the room changed. Each
-// frame we send the words that differ from it (doors, torches, water, pushed
-// blocks, event overlays), so the guest stays in sync without any cumulative
-// state: a dropped frame is repaired by the next one.
+// Keep refreshing words that changed during this room, including words that
+// reverted to their original value. Rotate through them when the frame fills.
 static uint16 s_bg_mirror[0x2000];
+static uint8 s_bg_changed[0x2000 / 8];
 static int s_bg_mirror_room = -1;
 static uint8 s_bg_mirror_module;
 static uint16 s_bg_mirror_scan;
@@ -709,14 +754,15 @@ static void CaptureBackgroundPatches(CoopPos *out) {
     cur = dung_bg2;
     nwords = 0x1000;              // overworld map16 grid
   }
-  if (out->room != s_bg_mirror_room || out->module != s_bg_mirror_module) {
+  uint8 module = out->module == 11 ? 9 : out->module;
+  if (cur && (out->room != s_bg_mirror_room || module != s_bg_mirror_module)) {
     // The guest rebuilt this room locally: adopt the current background as
     // the baseline (the room context goes out on the same frame).
     s_bg_mirror_room = out->room;
-    s_bg_mirror_module = out->module;
+    s_bg_mirror_module = module;
     s_bg_mirror_scan = 0;
-    if (cur)
-      memcpy(s_bg_mirror, cur, (size_t)nwords * 2);
+    memset(s_bg_changed, 0, sizeof(s_bg_changed));
+    memcpy(s_bg_mirror, cur, (size_t)nwords * 2);
     return;
   }
   if (cur == NULL)
@@ -727,7 +773,10 @@ static void CaptureBackgroundPatches(CoopPos *out) {
     int i = start + k;
     if (i >= nwords)
       i -= nwords;
-    if (cur[i] != s_bg_mirror[i]) {
+    uint8 bit = 1u << (i & 7);
+    if (cur[i] != s_bg_mirror[i])
+      s_bg_changed[i >> 3] |= bit;
+    if (s_bg_changed[i >> 3] & bit) {
       out->tile_patch_addr[count] = (uint16)i;
       out->tile_patch_value[count] = cur[i];
       count++;
@@ -780,6 +829,14 @@ void Coop_CapturePos(CoopPos *out) {
   out->coldata[0] = COLDATA_copy0;
   out->coldata[1] = COLDATA_copy1;
   out->coldata[2] = COLDATA_copy2;
+  for (int i = 0; i < 3; i++)
+    out->windows[i] = (uint8)(ppu->windowsel >> (i * 8));
+  out->windows[3] = ppu->window1left;
+  out->windows[4] = ppu->window1right;
+  out->windows[5] = ppu->window2left;
+  out->windows[6] = ppu->window2right;
+  out->tmw = ppu->screenWindowed[0];
+  out->tsw = ppu->screenWindowed[1];
   out->anim_phase = (uint8)(word_7EC00F >> 10);
   for (int i = 0; i < 4; i++) {
     const BgLayer *bg = &ppu->bgLayer[i];
@@ -795,6 +852,13 @@ void Coop_CapturePos(CoopPos *out) {
   out->extra_left = (uint8)UintMin(left, (int)ppu->extraLeftRight);
   out->extra_right = (uint8)UintMin(right, (int)ppu->extraLeftRight);
   out->extra_bottom = (uint8)UintMin(bottom, 16);
+  CoopParty party = Coop_Party();
+  out->host.world_x = party.x;
+  out->host.world_y = party.y;
+  out->host.action = link_player_handler_state;
+  out->guest.world_x = party.guest_x;
+  out->guest.world_y = party.guest_y;
+  out->guest.action = ppu->player2Count ? guest_action : 0;
   CaptureHostPose(&out->host);
   CaptureGuestPose(&out->guest);
   CaptureOtherSprites(out);
