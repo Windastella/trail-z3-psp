@@ -1,4 +1,5 @@
 #include "coop.h"
+#include "coop_menu.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -148,6 +149,23 @@ static SDL_HitTestResult HitTestCallback(SDL_Window *win, const SDL_Point *pt, v
 }
 
 static void DrawPpuFrameWithPerf() {
+  bool menu_open = CoopMenu_IsOpen();
+  if (menu_open)
+    ZeldaDrawPpuFrameWithCallback(NULL, 0, g_ppu_render_flags, NULL, NULL);
+  if (menu_open
+#ifdef PSP
+      && g_config.tile_renderer == kTileRenderer_Sdl
+#endif
+  ) {
+    uint8 *pixels = NULL;
+    int pitch = 0;
+    g_renderer_funcs.BeginDraw(g_snes_width, g_snes_height, &pixels, &pitch);
+    if (pixels) {
+      CoopMenu_Draw(pixels, pitch, g_snes_width, g_snes_height);
+      g_renderer_funcs.EndDraw();
+    }
+    return;
+  }
 #ifdef PSP
   if (g_config.tile_renderer != kTileRenderer_Sdl) {
     // Native PSP rendering: tile/sprite data goes straight to the GE backbuffer.

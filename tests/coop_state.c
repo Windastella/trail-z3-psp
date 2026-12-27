@@ -34,6 +34,15 @@ static void FillLinkPose(CoopLinkPose *p, uint8 count, uint8 seed) {
 int main(void) {
   memset(&a, 0, sizeof(a));
   a.seq = 12345;
+  a.available_items = 0x00000006;
+  a.dungeon_rooms = 0x0001ffff;
+  a.guest_slots[0] = 2;
+  a.loadout_ack = 17;
+  a.guest_hud_addr = 0x6040;
+  a.guest_item_tiles[2] = 0x28aa;
+  a.menu_flags = 7;
+  a.palace = 2;
+  a.floor = -1;
   a.module = 7;
   a.submodule = 2;
   a.room = 260;
@@ -71,7 +80,7 @@ int main(void) {
   // Without a room context or patches: the per-frame packet must stay small.
   a.has_room_ctx = 0;
   int n = CoopPos_Encode(&a, buf, (int)sizeof(buf));
-  assert(n > 0 && n < 220);  // ~190 B vs 708 B for the old render-state frame
+  assert(n > 0 && n < 250);  // ~190 B vs 708 B for the old render-state frame
   memset(&b, 0, sizeof(b));
   assert(CoopPos_Decode(buf, n, &b) == n);
   assert(memcmp(&a, &b, sizeof(a)) == 0);

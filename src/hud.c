@@ -15,7 +15,6 @@ typedef struct ItemBoxGfx {
 } ItemBoxGfx;
 
 static void Hud_DrawItem(uint16 *dst, const ItemBoxGfx *src);
-static bool Hud_DoWeHaveThisItem(uint8 item);
 static void Hud_EquipPrevItem(uint8 *item);
 static void Hud_EquipNextItem(uint8 *item);
 static int Hud_GetItemPosition(int item);
@@ -552,7 +551,9 @@ void Hud_ChooseNextMode() {  // 8dde6e
   }
 }
 
-static bool Hud_DoWeHaveThisItem(uint8 item) {  // 8ddeb0
+bool Hud_DoWeHaveThisItem(uint8 item) {  // 8ddeb0
+  if (item > kHudItem_Bottle4)
+    return false;
   if (item == 0)
     return true;  // for the x item, 0 is valid
 
@@ -1323,6 +1324,10 @@ void Hud_ValidateLoadout(void) {
     }
   }
   Hud_UpdateEquippedItem();
+}
+
+void Hud_GetLocalItemTiles(uint16 tiles[4]) {
+  memcpy(tiles, Hud_GetIconForItem(hud_cur_item)->v, 4 * sizeof(uint16));
 }
 
 void Hud_DrawLocalItem(uint16 *dst) {

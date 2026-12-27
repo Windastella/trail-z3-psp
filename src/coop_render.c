@@ -402,6 +402,13 @@ void CoopRender_ApplyPos(const CoopPos *p) {
 
   ApplyHostPlayer(ppu, &p->host, p->host_oam_base & 0x7f, !world_map);
   ApplyGuestPlayer(ppu, &p->guest);
+  if (!world_map && p->guest_hud_addr >= 0x6000 && p->guest_hud_addr <= 0x6fb9) {
+    uint16 *item = ppu->vram + p->guest_hud_addr + 37;
+    item[0] = p->guest_item_tiles[0];
+    item[1] = p->guest_item_tiles[1];
+    item[32] = p->guest_item_tiles[2];
+    item[33] = p->guest_item_tiles[3];
+  }
   ApplyOtherSprites(ppu, p);
 
   // Audio commands are edges: keep the newest non-zero one until the NMI

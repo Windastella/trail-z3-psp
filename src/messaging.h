@@ -6,6 +6,7 @@ uint8 GetOtherDungmapInfo(int count);
 void DungMap_4();
 void Module_Messaging_6();
 void OverworldMap_SetupHdma();
+const uint8 *DungeonMap_GetFloorRooms(unsigned palace, int floor);
 const uint8 *GetLightOverworldTilemap();
 void SaveGameFile();
 void TransferMode7Characters();

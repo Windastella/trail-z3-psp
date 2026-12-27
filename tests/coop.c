@@ -9,6 +9,7 @@
 #include <sys/socket.h>
 #include "src/launcher.h"
 #include "src/coop.h"
+#include "src/coop_menu.h"
 #include "src/coop_render.h"
 #include "src/overworld.h"
 #include "src/zelda_rtl.h"
@@ -376,8 +377,9 @@ bool __wrap_Coop_Frame(uint16 *input) {
       arrival = tick;
     if (arrival && tick == arrival + 60)
       WriteOverworldDigest(g_zenv.ppu);
-    if (arrival && tick == arrival + 260) {
+    if (arrival && tick == arrival + 310) {
       assert(wide_map_tick != 0 && saw_map_exit);
+      assert(Coop_Party().host_item == 1 && Coop_Party().guest_item == 2);
       TouchFile(done_host);
     }
     if (FileExists(done_guest)) {
@@ -407,11 +409,41 @@ bool __wrap_Coop_Frame(uint16 *input) {
       direction = p < 14 ? 0x40 : p < 20 ? 0x60 : 0x20;
     }
   }
-  if (!guest && arrival &&
-      (tick == arrival + 65 || tick == arrival + 135 || tick == arrival + 200))
-    direction = 0x200;  // X opens the map, zooms out, then closes it
+  bool check_menu = false;
+  if (guest && ow_tick) {
+    switch (tick - ow_tick) {
+    case 37: direction = 8; check_menu = true; break;
+    case 39: direction = 0x20; check_menu = true; break;
+    case 41: direction = 0x100; check_menu = true; break;
+    case 45: direction = 1; break;
+    case 48: direction = 0x200; check_menu = true; break;
+    case 52: direction = 1; break;
+    }
+  }
+  if (!guest && arrival) {
+    switch (tick - arrival) {
+    case 62: direction = 8; check_menu = true; break;
+    case 70: direction = 1; break;
+    case 73: direction = 0x200; check_menu = true; break;
+    case 80: direction = 1; break;
+    case 110:
+      // Still cover the host's legacy Mode 7 state and the guest renderer.
+      saved_module_for_menu = main_module_index;
+      main_module_index = 14;
+      submodule_index = 7;
+      overworld_map_state = 0;
+      break;
+    case 180: case 245: direction = 0x200; break;
+    }
+  }
   *input = direction;
   bool ok = __real_Coop_Frame(input);
+  if (check_menu) {
+    assert(CoopMenu_IsOpen());
+    assert(main_module_index == 9 && submodule_index == 0);
+    static ScreenPixel menu_pixels[256 * 224];
+    CoopMenu_Draw((uint8 *)menu_pixels, 256 * sizeof(ScreenPixel), 256, 224);
+  }
   tick++;
   return ok;
 }

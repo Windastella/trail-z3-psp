@@ -26,7 +26,7 @@ model, and phases through 1f below are implemented on
 | Movement | Own + **resolves guest movement** | Sends input only |
 | Equipment | Own item | Own item, set in private menu |
 | Inventory / story progress | Owns (SRAM) | Read-only mirror |
-| Map + inventory menu | Own (pauses only host's screen) | **Private, non-interrupting** |
+| Map + inventory menu | Local and non-pausing | Local and non-pausing |
 | NPC interaction | Resolves for both | Sends press edge; receives result |
 | Rendering | Full | Rebuilds and draws the host view from local assets and streamed scene state |
 | Viewport edge | Clamps Player 2 inside the viewport and teleports Player 2 to the host if already outside | Follows the host-resolved position |
@@ -268,19 +268,22 @@ Edge cases to handle: host-initiated room change respawns the guest at the
 host's arrival point (not the clamped edge); pit/fall respawn uses host logic;
 guest clamp must not trap the guest in walls or doors.
 
-## 6. Guest local menu (map + inventory)
+## 6. Local maps and inventory
 
-- Guest-owned UI rendered on the guest device only, reading `g_zenv.sram`
-  mirror + `loadout`. Opening it never changes host state.
-- Guest can view map + inventory (read-only) and change its own equipment; the
-  new `loadout` is sent upstream (§3.1) so the host renders the guest's item.
-- Consumable *use* still flows to the host as an input edge.
-- Implementation options (discovery item — pick one in Phase 3):
-  - **A.** Extract the existing inventory/map drawing (menu module 14 code) into
-    a render-only helper the guest calls.
-  - **B.** A lightweight local menu state machine that reuses the same assets.
-- Remove the shared-menu handoff (`guest_menu`, `main_module_index = 14`,
-  `saved_module_for_menu` use) from `src/coop.c`.
+Each player opens and controls their own menu on their device. The menu
+consumes only that player's input. The host keeps running the world, and the
+other player continues playing or opens a menu of their own.
+
+- **Inventory** opens with Start. Up and Down select an available tool. A equips
+  it. With extra item buttons enabled, Left and Right choose the assignment
+  slot. The guest sends loadout changes to the host until acknowledged. The
+  host validates each assignment against shared inventory and applies it to
+  Player 2 only.
+- **Map** opens with the map button, normally X. If X has an item assignment,
+  Select opens the map. The overworld view supports zooming and panning. Inside
+  a dungeon, the map shows the current floor and highlights the current room.
+- B closes either menu. The guest continues applying scene updates while a
+  menu is open, so closing it returns to the current host view.
 
 ## 7. Frame-loop integration
 
@@ -376,9 +379,8 @@ up automatically by the wildcard build (`Makefile:2`).
 - Item warps (Magic Mirror, flute) and scripted cutscenes are noted as still on
   the legacy follow-the-guest path until they move to host control.
 
-**Still open from the plan:** the guest menu (map + inventory) is not yet
-private/non-interrupting (§6). The host applies viewport clamping and
-out-of-bounds recovery (§5).
+Both peers now have local, non-pausing menus (§6). The host applies viewport
+clamping and out-of-bounds recovery (§5).
 
 ## 11. Phasing (each phase keeps the build green; testable)
 
@@ -497,8 +499,8 @@ out-of-bounds recovery (§5).
 - **Phase 2 — movement resolver + clamp.** Host resolves guest movement from
   `coop_guest_input` with the viewport clamp; remove guest transition paths
   (`dungeon.c`/`overworld.c`); delete `Coop_MoveGuest`'s camera/scroll/menu.
-- **Phase 3 — local menu.** Implement the guest private map + inventory menu;
-  remove the shared-menu handoff.
+- **Phase 3 — local menu.** Both players have independent maps and inventory
+  that keep the world running (§6).
 - **Phase 4 — cleanup + tests + spec + perf.** Delete viewport/`MapScroll`/menu
   dead code; extend tests (§9); update SPEC.md (§10); measure guest sim time
   (expected ~0) and render/FPS.

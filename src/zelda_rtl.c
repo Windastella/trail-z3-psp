@@ -234,7 +234,8 @@ void ZeldaDrawPpuFrameWithCallback(uint8 *pixel_buffer, size_t pitch, uint32 ren
         zelda_snes_dummy_write(NMITIMEN, 0x81);
       }
     }
-    callback(ctx, g_zenv.ppu, i);
+    if (callback)
+      callback(ctx, g_zenv.ppu, i);
     SimpleHdma_DoLine(&hdma_chans[0]);
     SimpleHdma_DoLine(&hdma_chans[1]);
   }

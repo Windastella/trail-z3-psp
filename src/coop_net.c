@@ -1,6 +1,7 @@
 #include "snes/ppu.h"
 #include <SDL.h>
 #include "coop.h"
+#include "coop_menu.h"
 #include "coop_render.h"
 #include "zelda_rtl.h"
 #include "variables.h"
@@ -13,7 +14,8 @@
 // the live SNES snapshot from the host, then the host streams deltas from it.
 enum {
   kChunk = 1024,
-  kGameMagic = 0x5a334335,
+  kInputLoadoutSize = 4,
+  kGameMagic = 0x5a334336,
   kJoinGameId = 0,
   kJoinRetryMs = 40,
   kSnapshotRetryMs = 40,
@@ -125,7 +127,8 @@ static void SendGuestInput(uint16 input) {
   out.total = state_tick;  // last host state applied
   out.input = input;
   out.reply = 0;
-  SendPacket(&out, (int)offsetof(GamePacket, data));
+  out.music = CoopMenu_GetRequest(out.data);
+  SendPacket(&out, (int)offsetof(GamePacket, data) + kInputLoadoutSize);
 }
 
 // Host: take the newest input packets the guest queued.
@@ -141,6 +144,8 @@ static void HostReceivePackets(void) {
       guest_input_seq = in.sequence;
       guest_state_ack = in.total;
       coop_guest_input = in.input;
+      if (len == header + kInputLoadoutSize)
+        CoopMenu_ReceiveRequest(in.music, in.data);
     }
   }
 }
@@ -152,6 +157,7 @@ static bool GuestApplyPacket(uint32 seq, int len) {
   state_tick = p.seq;
   guest_position = p.guest.world_x | ((uint32)p.guest.world_y << 16);
   CoopRender_ApplyPos(&p);
+  CoopMenu_ReceiveScene(&p);
   return true;
 }
 
@@ -465,7 +471,7 @@ static bool HostSendSnapshot(GamePacket *first_request) {
       continue;
     }
     if (in.kind == kPacket_Input) {
-      if (in.game != game_id || next_chunk != chunks || len != header)
+      if (in.game != game_id || next_chunk != chunks || len != header + kInputLoadoutSize)
         continue;
       *first_request = in;
       ByteArray_Destroy(&snapshot);
@@ -509,6 +515,7 @@ static bool HostAcceptGuestJoin(const GamePacket *join) {
     return false;
   }
   game_id = new_game_id;
+  CoopMenu_ReceiveRequest(0, NULL);
   guest_input_seq = 0;
   Coop_ResetPlayers();
   GamePacket first;
@@ -560,6 +567,7 @@ static void GuestInitState(void) {
 }
 
 bool Coop_Start(SessionRole role) {
+  CoopMenu_Reset();
   coop_role = role;
   coop_guest_active = false;
   host_start_sent = false;
@@ -621,6 +629,7 @@ bool Coop_Start(SessionRole role) {
 }
 
 bool Coop_Frame(uint16 *input) {
+  *input = CoopMenu_FilterInput(*input);
 #ifndef PSP
   if (sock < 0) {
     const uint8 *keys = SDL_GetKeyboardState(NULL);
@@ -648,6 +657,7 @@ bool Coop_Frame(uint16 *input) {
 }
 
 void Coop_Stop(void) {
+  CoopMenu_Reset();
 #ifndef PSP
   if (sock >= 0)
     close(sock);

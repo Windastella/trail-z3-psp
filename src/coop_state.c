@@ -141,6 +141,16 @@ static bool ReadRoomCtx(Rd *r, CoopRoomCtx *c) {
 int CoopPos_Encode(const CoopPos *in, uint8 *out, int cap) {
   Wr w = { out, out + cap, false };
   W32(&w, in->seq);
+  W32(&w, in->available_items);
+  W32(&w, in->dungeon_rooms);
+  WBytes(&w, in->guest_slots, sizeof(in->guest_slots));
+  W8(&w, in->loadout_ack);
+  W16(&w, in->guest_hud_addr);
+  if (in->guest_hud_addr)
+    WBytes(&w, in->guest_item_tiles, sizeof(in->guest_item_tiles));
+  W8(&w, in->menu_flags);
+  W8(&w, in->palace);
+  W8(&w, (uint8)in->floor);
   W8(&w, in->module);
   W8(&w, in->submodule);
   W16(&w, in->room);
@@ -210,6 +220,18 @@ int CoopPos_Decode(const uint8 *in, int len, CoopPos *out) {
   bool ok = true;
   uint16 t16 = 0;
   ok &= R32(&r, &out->seq);
+  ok &= R32(&r, &out->available_items);
+  ok &= R32(&r, &out->dungeon_rooms);
+  ok &= RBytes(&r, out->guest_slots, sizeof(out->guest_slots));
+  ok &= R8(&r, &out->loadout_ack);
+  ok &= R16(&r, &out->guest_hud_addr);
+  if (ok && out->guest_hud_addr)
+    ok &= RBytes(&r, out->guest_item_tiles, sizeof(out->guest_item_tiles));
+  ok &= R8(&r, &out->menu_flags);
+  ok &= R8(&r, &out->palace);
+  uint8 floor = 0;
+  ok &= R8(&r, &floor);
+  out->floor = (int8)floor;
   ok &= R8(&r, &out->module);
   ok &= R8(&r, &out->submodule);
   ok &= R16(&r, &out->room);

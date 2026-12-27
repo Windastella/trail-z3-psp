@@ -11,6 +11,7 @@
 
 #include "../../config.h"
 #include "../../coop.h"
+#include "../../coop_menu.h"
 #include "../../digit_font.h"
 #include "../../zelda_rtl.h"
 #include "../../../snes/ppu.h"
@@ -1219,6 +1220,17 @@ void PspRenderer_RenderFrame(int width, int height, uint32 render_flags, bool co
   s_rows = height;
   s_viewportX = (kPanelWidth - width) / 2;
   s_viewportY = (kPanelHeight - height) / 2;
+  if (CoopMenu_IsOpen()) {
+    int pitch = kSoftStride * sizeof(uint16);
+    CoopMenu_Draw((uint8 *)s_soft, pitch, width, height);
+    sceKernelDcacheWritebackRange(s_soft, height * pitch);
+    PspBeginFrame();
+    PspBindTexture(kTextureSoft);
+    PspSetSoftState();
+    PspDrawSoftRect(0, height, s_viewportX, s_viewportY, width, height);
+    PspPresentFrame();
+    return;
+  }
   s_extraLeftRight = ppu->extraLeftRight;
   s_bgDirtyMin = INT_MAX;
   s_bgDirtyMax = -1;

@@ -1,4 +1,5 @@
 #include "coop.h"
+#include "coop_menu.h"
 #include "zelda_rtl.h"
 #include "variables.h"
 #include "assets.h"
@@ -27,12 +28,13 @@ typedef struct Loadout {
 static PlayerState guest, host;
 static Loadout guest_items, host_items;
 static uint8 host_pad[12], guest_pad[12];
-static bool joined, swapped, guest_menu, have_items, moved, active;
+static bool joined, swapped, have_items, moved, active;
 static bool arriving;
 static uint8 held_host, held_guest;
 static uint8 start_module;
 static uint16 start_room;
 static int guest_x, guest_y;
+static uint16 guest_item_tiles[4];
 static bool host_sprite_visible;
 
 uint8 coop_audio_music, coop_audio_ambient, coop_audio_sfx1, coop_audio_sfx2;
@@ -166,7 +168,7 @@ static void Viewport_AdoptActiveAsMain(void) {
 }
 
 void Coop_ResetPlayers(void) {
-  joined = swapped = guest_menu = have_items = moved = active = arriving = false;
+  joined = swapped = have_items = moved = active = arriving = false;
   memset(guest_pad, 0, sizeof(guest_pad));
   coop_guest_input = 0;
   held_host = held_guest = 0;
@@ -181,15 +183,6 @@ static void Equip(Loadout s);
 void Coop_DisconnectGuest(void) {
   if (swapped)
     Coop_LeaveGuest();
-  if (guest_menu) {
-    // The guest may have opened the shared inventory with their own loadout.
-    // Return the menu and loadout to the host before continuing solo.
-    memcpy(g_ram + 0xf0, host_pad, sizeof(host_pad));
-    Equip(host_items);
-    guest_menu = false;
-    Hud_Rebuild();
-    flag_update_hud_in_nmi = 1;
-  }
   Coop_ResetPlayers();
   coop_guest_active = false;
   if (g_zenv.ppu)
@@ -307,11 +300,6 @@ void Coop_BeginPlayers(void) {
     joined = false;
     return;
   }
-  if (guest_menu) {
-    memcpy(host_pad, g_ram + 0xf0, sizeof(host_pad));
-    memcpy(g_ram + 0xf0, guest_pad, sizeof(guest_pad));
-    return;
-  }
   if (!Playing()) {
     if (main_module_index != 14)
       joined = false;
@@ -387,25 +375,13 @@ void Coop_MoveGuest(void) {
   int camera_x = BG2HOFS_copy2, camera_y = BG2VOFS_copy2;
   // Simulate the guest in its own viewport.
   Viewport_Select(kViewport_Guest);
-  if ((filtered_joypad_H & 0x10) && !flag_block_link_menu && !flag_custom_spell_anim_active) {
-    // The guest can open the common inventory with their own selected slots.
-    Viewport_Select(kViewport_Main);
-    Coop_LeaveGuest();
-    Equip(guest_items);
-    guest_menu = true;
-    overworld_map_state = 0;
-    saved_module_for_menu = main_module_index;
-    main_module_index = 14;
-    submodule_index = 1;
-    active = false;
-    return;
-  }
   bool overworld = !player_is_indoors;
   MapScroll host_map_scroll;
   if (overworld) {
     SaveMapScroll(&host_map_scroll);
     LoadMapScroll(&guest_map_scroll);
   }
+  CoopMenu_ApplyGuestLoadout();
   Hud_ValidateLoadout();
   Hud_HandleItemSwitchInputs();
   Link_Main();
@@ -601,16 +577,6 @@ void Coop_EndPlayers(void) {
     g_zenv.ppu->player2Count = 0;
     return;
   }
-  if (guest_menu) {
-    memcpy(g_ram + 0xf0, host_pad, sizeof(host_pad));
-    if (main_module_index != 14) {
-      guest_items = Items();
-      Equip(host_items);
-      guest_menu = false;
-      Hud_Rebuild();
-    }
-    return;
-  }
   if (active && (!Playing() || Room() != start_room || main_module_index != start_module)) {
     if (main_module_index != 14)
       joined = false;
@@ -642,8 +608,10 @@ void Coop_EndPlayers(void) {
       Viewport_Save(&s_viewports[kViewport_Guest]);
       SaveMapScroll(&guest_map_scroll);
     }
-    if (moved || recovered)
+    if (moved || recovered) {
+      Hud_GetLocalItemTiles(guest_item_tiles);
       PrepareGuestSprites();
+    }
     Coop_LeaveGuest();
   }
 }
@@ -862,6 +830,10 @@ void Coop_CapturePos(CoopPos *out) {
   out->extra_left = (uint8)UintMin(left, (int)ppu->extraLeftRight);
   out->extra_right = (uint8)UintMin(right, (int)ppu->extraLeftRight);
   out->extra_bottom = (uint8)UintMin(bottom, 16);
+  uint8 slots[] = { guest_items.y, guest_items.x, guest_items.l, guest_items.r };
+  CoopMenu_Capture(out, slots);
+  out->guest_hud_addr = ppu->player2Count ? word_7E0219 : 0;
+  memcpy(out->guest_item_tiles, guest_item_tiles, sizeof(out->guest_item_tiles));
   CoopParty party = Coop_Party();
   out->host.world_x = party.x;
   out->host.world_y = party.y;

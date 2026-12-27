@@ -221,6 +221,15 @@ static PlayerHandlerFunc *const kModule_Death[16] = {
 };
 static const uint8 kLocationMenuStartPos[3] = {0, 1, 6};
 static void RunInterface();
+const uint8 *DungeonMap_GetFloorRooms(unsigned palace, int floor) {
+  if (palace >= countof(kDungMap_Tab5))
+    return NULL;
+  int row = floor + (kDungMap_Tab5[palace] & 0xf);
+  MemBlk layout = kDungMap_FloorLayout(palace);
+  return layout.ptr && row >= 0 && (size_t)(row + 1) * 25 <= layout.size
+      ? layout.ptr + row * 25 : NULL;
+}
+
 const uint8 *GetDungmapFloorLayout() {
   return kDungMap_FloorLayout(cur_palace_index_x2 >> 1).ptr;
 }

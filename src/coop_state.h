@@ -58,6 +58,12 @@ typedef struct CoopRoomCtx {
 // Per-frame position/config stream (about 200 B).
 typedef struct CoopPos {
   uint32 seq;
+  uint32 available_items;
+  uint32 dungeon_rooms;
+  uint8 guest_slots[4], loadout_ack;
+  uint16 guest_hud_addr, guest_item_tiles[4];
+  uint8 menu_flags, palace;
+  int8 floor;
   uint8 module, submodule;
   uint16 room;
   // Ambient overlay id (rain 0x9f, forest 0x9d/0x9e, ...): the guest builds
