@@ -20,6 +20,14 @@ TRAIL is still in beta, and the known issues listed in the 0.6.0 release still a
 
 \- **Development and testing improvements.** Added `npm run start:psp:coop` (`tools/launch_ppsspp_coop.sh`) to launch two PPSSPP instances for co-op testing. The Linux co-op test harness has also been updated to cover the new guest implementation, projectile ownership and menu behaviour.
 
+## **Known issues**
+
+- Co-op guest playtest (2026-12-27):
+  - The guest has no music or sound effects.
+  - Dialogue boxes and message text are not displayed on the guest.
+  - The Master Sword pedestal scene shows a corrupted screen on the guest.
+  - Player 2's horizontal movement clamp covers only the 256-pixel 4:3 area instead of the full PSP viewport.
+
 ## **Installation**
 
 TRAIL requires a PSP running custom firmware (tested on ARK-5). If you're playing through PPSSPP, custom firmware is not required.

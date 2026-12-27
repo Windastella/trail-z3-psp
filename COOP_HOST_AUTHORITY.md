@@ -567,3 +567,56 @@ clamping and out-of-bounds recovery (§5).
   later rooms) dominates. Removing guest simulation cuts the whole game loop
   from the guest, but the guest still renders the same scene, so worst-case FPS
   is bounded by render cost — not expected to jump to 60 in heavy rooms.
+
+### Guest playtest findings (2026-12-27)
+
+Observed in a two-PSP co-op session on the host-authoritative build
+(TRAIL 0.6.2). Recorded with the code paths that look relevant; none of these
+are fixed yet.
+
+- **Guest has no music or sound effects.** The guest only replays the audio
+  commands streamed in the state frame: `coop_render.c:297-307` latches
+  `CoopPos.music/sfx_*` into `music_control`/`sound_effect_*` and
+  `nmi.c:110-145` plays them. Song-bank uploads (`LoadSongBank`,
+  `audio.c:560`, reached through `Sound_LoadIntroSongBank` and the per-area
+  `Load*Songs` helpers) are host-only: the guest returns out of
+  `ZeldaRunFrameInternal` (`zelda_rtl.c:338-347`) before
+  `ZeldaInitializationCode` (`zelda_rtl.c:267-275`) and never runs gameplay
+  code, so a bank switch on the host is not replayed on the guest. The join
+  snapshot carries APU RAM/DSP, so audio should at least work after joining —
+  check that the streamed bytes reach `Interrupt_NMI_AudioParts_Locked` and
+  that `ZeldaPushApuState`/`ZeldaRenderAudio` actually feed the PSP audio
+  device on the guest.
+- **Guest has no dialogue.** Dialogue runs in module 14
+  (`Module0E_Interface`, `misc.c:151-180`) with submodule 2 = `RenderText`
+  (`messaging.c:182-192`), which is not one of the paused menus
+  (`coop.c:284-286`), so the guest keeps rendering the scene. The dialogue
+  border and VWF text tilemap reach VRAM through host NMI uploads:
+  `RenderText_Draw_Finish` (`messaging.c:2510-2521`) sets
+  `nmi_load_bg_from_vram`, and `nmi.c:239-262` copies the tilemap from
+  `g_ram+0x10000` (`messaging_buf`). The guest returns before NMI uploads
+  (`nmi.c:147-156`), and the streamed tile patches that would carry those
+  VRAM words are gated on the room module: `CaptureBackgroundPatches`
+  (`coop.c:742-783`) only mirrors `vram[0..0x2000)` for module 7 and
+  `dung_bg2` for modules 9/11, and `CoopRender_ApplyPos`
+  (`coop_render.c:400-413`) only applies patches when `p->module` is 7 or
+  9/11, so nothing produced in module 14 is applied.
+- **Corrupted screen at the Master Sword pedestal scene (guest).** The scene
+  (`sprite_main.c:2067-2260`) runs the palette blinding-white filter and
+  palette animation (`overworld.c:2835-2869`), spawns the light fountain/beam
+  sprites (64x64 sprites) and then the item receipt. The guest forces
+  `HDMAEN_copy = 0`/`irq_flag = 0` outside the world map
+  (`coop_render.c:380-396`), skips every host NMI VRAM upload, and only
+  receives BG1/BG2 tilemap words, `dung_bg2` map16 patches and the two Links'
+  pose tiles (`coop_render.c:229-279`). Sprite CHR for those effect sprites
+  and any effect-only upload are not in the stream. Capture a host/guest frame
+  pair in the scene to confirm which layer is corrupt before changing the
+  state frame.
+- **Player 2 horizontal clamp is 4:3 sized.** `Coop_MoveGuest` clamps the
+  guest to `[camera_x, camera_x + 255]` (`coop.c:406-420`) and
+  `RecoverGuestOutsideViewport` treats `x >= 256` as out of view
+  (`coop.c:361-374`), while the PSP viewport is
+  `256 + 2*extraLeftRight` = 424 px wide (`main.c:392`,
+  `ppu->extraLeftRight = 84`). `ClipPlayerOam` already uses `256 + side`
+  (`coop.c:461-475`), so the clamp and the recovery check should use the same
+  `extraLeftRight` bounds.
