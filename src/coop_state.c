@@ -140,6 +140,10 @@ static bool ReadLinkPose(Rd *r, CoopLinkPose *p) {
   return ok;
 }
 
+static bool IsSpecialOverworld(const CoopRoomCtx *c) {
+  return (c->module == 9 || c->module == 11) && c->room >= 0x80;
+}
+
 static void WriteRoomCtx(Wr *w, const CoopRoomCtx *c) {
   W16(w, c->room);
   W8(w, c->module);
@@ -154,6 +158,10 @@ static void WriteRoomCtx(Wr *w, const CoopRoomCtx *c) {
   W8(w, c->hud_pal);
   W8(w, c->entrance);
   W16(w, c->entrance_pos);
+  if (IsSpecialOverworld(c)) {
+    W8(w, c->special_exit);
+    WBytes(w, c->sprite_packs, sizeof(c->sprite_packs));
+  }
   uint8 n = c->patch_count > kCoop_MaxRoomPatches ? kCoop_MaxRoomPatches : c->patch_count;
   W8(w, n);
   for (int i = 0; i < n; i++) {
@@ -176,6 +184,17 @@ static bool ReadRoomCtx(Rd *r, CoopRoomCtx *c) {
   ok &= R8(r, &c->hud_pal);
   ok &= R8(r, &c->entrance);
   ok &= R16(r, &c->entrance_pos);
+  if (ok && IsSpecialOverworld(c)) {
+    ok &= R8(r, &c->special_exit);
+    ok &= RBytes(r, c->sprite_packs, sizeof(c->sprite_packs));
+    if (!ok || c->special_exit >= 16)
+      return false;
+    // Gameplay packs use the 64-tile sheets, ending before the large intro sheets.
+    for (size_t i = 0; i < countof(c->sprite_packs); i++) {
+      if (c->sprite_packs[i] >= 103)
+        return false;
+    }
+  }
   ok &= R8(r, &c->patch_count);
   if (c->patch_count > kCoop_MaxRoomPatches)
     return false;

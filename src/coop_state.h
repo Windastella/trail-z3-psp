@@ -52,6 +52,8 @@ typedef struct CoopRoomCtx {
   uint8 hud_pal;
   uint8 entrance;
   uint16 entrance_pos;   // ow_entrance_value: the exit/entrance tile position
+  uint8 special_exit;    // exit index for special overworld screens
+  uint8 sprite_packs[4]; // special exits inherit some packs from the prior area
   // Runtime map16 patches for the screen (memorized_tile_*: opened doors,
   // destroyed rocks, event overlays). A handful of words, sent once per room.
   uint8 patch_count;

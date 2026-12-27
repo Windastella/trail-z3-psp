@@ -15,7 +15,7 @@
 enum {
   kChunk = 1024,
   kInputLoadoutSize = 4,
-  kGameMagic = 0x5a334338,
+  kGameMagic = 0x5a334339,
   kJoinGameId = 0,
   kJoinRetryMs = 40,
   kSnapshotRetryMs = 40,

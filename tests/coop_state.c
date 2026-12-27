@@ -187,6 +187,23 @@ int main(void) {
   assert(memcmp(a.dialogue_map, b.dialogue_map, sizeof(a.dialogue_map)) == 0);
   assert(b.dialogue_glyphs[42] == 0);
 
+  a.room = a.room_ctx.room = 0x80;
+  a.module = a.room_ctx.module = 11;
+  a.room_ctx.special_exit = 0;
+  a.room_ctx.sprite_packs[0] = 70;
+  a.room_ctx.sprite_packs[1] = 73;
+  a.room_ctx.sprite_packs[2] = 55;
+  a.room_ctx.sprite_packs[3] = 54;
+  memset(a.dialogue_glyphs, 0, sizeof(a.dialogue_glyphs));
+  int special = CoopPos_Encode(&a, buf, sizeof(buf));
+  memset(&b, 0, sizeof(b));
+  assert(special == clear + 5);
+  assert(CoopPos_Decode(buf, special, &b) == special);
+  assert(memcmp(&a, &b, sizeof(a)) == 0);
+  a.room_ctx.special_exit = 16;
+  assert(CoopPos_Encode(&a, buf, sizeof(buf)) == special);
+  assert(CoopPos_Decode(buf, special, &b) == -1);
+
   printf("ok\n");
   return 0;
 }

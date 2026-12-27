@@ -872,8 +872,10 @@ after:
 void Overworld_LoadGFXAndScreenSize() {  // 82ab08
   int i = BYTE(overworld_screen_index);
   incremental_counter_for_vram = 0;
-  sprite_graphics_index = overworld_sprite_gfx[i];
-  aux_tile_theme_index = kOverworldAuxTileThemeIndexes[i];
+  if (i < 0x80) {
+    sprite_graphics_index = overworld_sprite_gfx[i];
+    aux_tile_theme_index = kOverworldAuxTileThemeIndexes[i];
+  }
 
   overworld_area_is_big_backup = overworld_area_is_big;
   BYTE(overworld_area_is_big) = kOverworldMapIsSmall[i & 0x3f] ? 0 : 0x20;
@@ -881,7 +883,7 @@ void Overworld_LoadGFXAndScreenSize() {  // 82ab08
   main_tile_theme_index = overworld_screen_index & 0x40 ? 0x21 : 0x20;
   misc_sprites_graphics_index = kVariousPacks[6 + (overworld_screen_index & 0x40 ? 8 : 0)];
 
-  int j = overworld_screen_index & 0xbf;
+  int j = i & 0x3f;
   overworld_offset_base_y = kOverworld_OffsetBaseY[j];
   overworld_offset_base_x = kOverworld_OffsetBaseX[j] >> 3;
 
@@ -1891,6 +1893,17 @@ void LoadCachedEntranceProperties() {  // 82e5d4
 
 }
 
+// Special overworld screens use their exit's graphics and 1024px map bounds.
+void Overworld_LoadSpecialAreaGraphics(uint8 exit_index) {
+  sprite_graphics_index = kSpExit_SprGfx[exit_index];
+  aux_tile_theme_index = kSpExit_AuxGfx[exit_index];
+  Overworld_LoadPalettes(kSpExit_PalBg[exit_index], kSpExit_PalSpr[exit_index]);
+  overworld_offset_base_y = kSpExit_Top[exit_index];
+  overworld_offset_base_x = kSpExit_LeftEdgeOfMap[exit_index] >> 3;
+  overworld_offset_mask_y = 0x3f0;
+  overworld_offset_mask_x = 0x3f0 >> 3;
+}
+
 void Overworld_EnterSpecialArea() {  // 82e851
   num_memorized_tiles = 0;
   overworld_area_index_spexit = overworld_area_index;
@@ -1930,15 +1943,7 @@ void Overworld_EnterSpecialArea() {  // 82e851
   int i = (BYTE(dungeon_room_index) -= 0x80);
   link_direction_facing = kSpExit_Dir[i];
   incremental_counter_for_vram = 0;
-  sprite_graphics_index = kSpExit_SprGfx[i];
-  aux_tile_theme_index = kSpExit_AuxGfx[i];
-  Overworld_LoadPalettes(kSpExit_PalBg[i], kSpExit_PalSpr[i]);
-
-  int j = dungeon_room_index & 0x3f;
-  overworld_offset_base_y = kSpExit_Top[j];
-  overworld_offset_base_x = kSpExit_LeftEdgeOfMap[j] >> 3;
-  overworld_offset_mask_y = 0x3f0;
-  overworld_offset_mask_x = 0x3f0 >> 3;
+  Overworld_LoadSpecialAreaGraphics(i);
 
   int k = dungeon_room_index & 0x7f;
   ow_scroll_vars0.ystart = kSpExit_Top[k];
@@ -2123,7 +2128,8 @@ void Overworld_HandleOverlaysAndBombDoors() {  // 82ef29
     dung_bg2[1497] = 0x20f;
   if (BYTE(overworld_screen_index) < 0x80 && save_ow_event_info[BYTE(overworld_screen_index)] & 0x20)
     Overworld_LoadEventOverlay();
-  if (save_ow_event_info[BYTE(overworld_screen_index)] & 2) {
+  if (overworld_screen_index < countof(kSecondaryOverlayPerOw) &&
+      (save_ow_event_info[BYTE(overworld_screen_index)] & 2)) {
     int pos = kSecondaryOverlayPerOw[overworld_screen_index] >> 1;
     dung_bg2[pos + 0] = 0xdb4;
     dung_bg2[pos + 1] = 0xdb5;

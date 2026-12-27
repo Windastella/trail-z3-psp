@@ -86,6 +86,7 @@ void LoadOverworldFromDungeon();
 void Overworld_LoadNewScreenProperties();
 void LoadCachedEntranceProperties();
 void Overworld_EnterSpecialArea();
+void Overworld_LoadSpecialAreaGraphics(uint8 exit_index);
 void LoadOverworldFromSpecialOverworld();
 void FluteMenu_LoadTransport();
 void Overworld_LoadBirdTravelPos(int k);

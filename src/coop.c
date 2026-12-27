@@ -915,6 +915,13 @@ void Coop_FillRoomCtx(CoopRoomCtx *c) {
   c->hud_pal = hud_palette;
   c->entrance = which_entrance;
   c->entrance_pos = ow_entrance_value;
+  if (!player_is_indoors && c->room >= 0x80) {
+    c->special_exit = dungeon_room_index & 0xf;
+    c->sprite_packs[0] = sprite_gfx_subset_0;
+    c->sprite_packs[1] = sprite_gfx_subset_1;
+    c->sprite_packs[2] = sprite_gfx_subset_2;
+    c->sprite_packs[3] = sprite_gfx_subset_3;
+  }
   int n = num_memorized_tiles >> 1;
   if (n > kCoop_MaxRoomPatches)
     n = kCoop_MaxRoomPatches;

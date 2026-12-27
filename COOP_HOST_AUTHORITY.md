@@ -590,17 +590,17 @@ Observed in a two-PSP co-op session on the host-authoritative build
   Changed dialogue data and the final tilemap after dismissal are resent
   until the guest acknowledges a frame carrying them. The HUD tilemap rows
   stay outside the dialogue update.
-- **Corrupted screen at the Master Sword pedestal scene (guest).** The scene
-  (`sprite_main.c:2067-2260`) runs the palette blinding-white filter and
-  palette animation (`overworld.c:2835-2869`), spawns the light fountain/beam
-  sprites (64x64 sprites) and then the item receipt. The guest forces
-  `HDMAEN_copy = 0`/`irq_flag = 0` outside the world map
-  (`coop_render.c:380-396`), skips every host NMI VRAM upload, and only
-  receives BG1/BG2 tilemap words, `dung_bg2` map16 patches and the two Links'
-  pose tiles (`coop_render.c:229-279`). Sprite CHR for those effect sprites
-  and any effect-only upload are not in the stream. Capture a host/guest frame
-  pair in the scene to confirm which layer is corrupt before changing the
-  state frame.
+- **Master Sword pedestal graphics.** The pedestal (screen `0x80`, exit
+  `0x180`) uses the special overworld exit's auxiliary tileset, sprite packs
+  and map origin. The guest had been rebuilding it with the ordinary screen
+  tables, which produced mismatched background and sprite graphics before the
+  palette flash. Co-op room context now carries the special exit and the
+  inherited sprite pack IDs. The guest selects the corresponding local assets
+  and uses the same special-area map bounds as the host. In a desktop
+  two-peer run, the visible BG1/BG2 map entries, their graphics, sprite banks
+  and palette matched across 533 paired frames from the pendant sequence
+  through the sword receipt and flash. The host uploads tiles incrementally
+  during area entry, so a few entry frames still differ.
 - **Player 2 horizontal clamp is 4:3 sized.** Fixed 2026-12-27: the clamp and
   the out-of-viewport recovery in `Coop_MoveGuest` now use
   `GuestViewportHorizontalBounds` (`ZeldaGetPpuSideSpace` clamped to

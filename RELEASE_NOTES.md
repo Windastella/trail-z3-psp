@@ -22,11 +22,12 @@ TRAIL is still in beta, and the known issues listed in the 0.6.0 release still a
 
 \- **Co-op dialogue.** The guest sees gameplay dialogue as it appears on the host, including the text reveal and selection cursor. The host advances dialogue and confirms choices.
 
+\- **Master Sword pedestal.** The guest loads the special area's background and sprite graphics. Desktop co-op checks covered the pendant sequence, sword receipt and flash.
+
 ## **Known issues**
 
 - Co-op guest playtest (2026-12-27):
   - The guest has no music or sound effects.
-  - The Master Sword pedestal scene shows a corrupted screen on the guest.
 
 ## **Installation**
 

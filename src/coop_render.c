@@ -108,11 +108,24 @@ static void LoadOverworldRoom(const CoopRoomCtx *ctx) {
   overworld_screen_index = sc;
   overworld_area_index = sc;
   Overworld_LoadGFXAndScreenSize();
-  InitializeTilesets();
+  bool special = sc >= 0x80;
+  if (special) {
+    dungeon_room_index = 0x180 + ctx->special_exit;
+    sprite_gfx_subset_0 = ctx->sprite_packs[0];
+    sprite_gfx_subset_1 = ctx->sprite_packs[1];
+    sprite_gfx_subset_2 = ctx->sprite_packs[2];
+    sprite_gfx_subset_3 = ctx->sprite_packs[3];
+  }
   OverworldLoadScreensPaletteSet();
-  Overworld_LoadPalettes(kOverworldBgPalettes[sc], overworld_sprite_palettes[sc]);
-  Palette_SetOwBgColor();
-  Overworld_LoadPalettesInner();
+  if (special) {
+    Overworld_LoadSpecialAreaGraphics(ctx->special_exit);
+    Palette_SpecialOw();
+  } else {
+    Overworld_LoadPalettes(kOverworldBgPalettes[sc], overworld_sprite_palettes[sc]);
+    Palette_SetOwBgColor();
+    Overworld_LoadPalettesInner();
+  }
+  InitializeTilesets();
   ow_entrance_value = ctx->entrance_pos;
   Overworld_DrawQuadrantsAndOverlays();
   // Runtime map16 changes the host memorized for this screen (opened doors,
