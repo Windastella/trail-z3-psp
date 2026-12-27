@@ -16,7 +16,12 @@ enum {
   kCoop_DialogueMapWords = 0x6400 - kCoop_DialogueMapAddr,
   kCoop_DialogueGlyphAddr = 0x7c00,
   kCoop_DialogueGlyphWords = 0x3f0,
-  kCoop_MaxPayload = 6144,     // scene and optional dialogue span multiple GamePackets
+  kCoop_GameOverObjAddr = 0x4400,
+  kCoop_GameOverObjWords = 0x200,
+  kCoop_GameOverFontAddr = 0x7800,
+  kCoop_GameOverFontWords = kCoop_DialogueGlyphAddr - kCoop_GameOverFontAddr,
+  kCoop_IrisLines = 240,
+  kCoop_MaxPayload = 9216,     // scene, dialogue, and Game Over graphics can share a frame
 };
 
 // The two Link sprites as the host computed them: OAM entries plus the
@@ -79,6 +84,7 @@ typedef enum CoopDialogueUpdate {
   kCoopDialogue_None,
   kCoopDialogue_Show,
   kCoopDialogue_Clear,
+  kCoopDialogue_GameOver,
 } CoopDialogueUpdate;
 
 // Per-frame position/config stream (about 200 B).
@@ -134,6 +140,10 @@ typedef struct CoopPos {
   uint8 dialogue_update;
   uint16 dialogue_map[kCoop_DialogueMapWords];
   uint16 dialogue_glyphs[kCoop_DialogueGlyphWords];
+  uint16 game_over_font[kCoop_GameOverFontWords];
+  uint8 has_game_over_obj, has_iris;
+  uint16 game_over_obj[kCoop_GameOverObjWords];
+  uint16 iris[kCoop_IrisLines];
 } CoopPos;
 
 // Wire codec. Returns bytes written/consumed, or -1 if `cap` is too small /

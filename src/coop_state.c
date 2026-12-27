@@ -291,8 +291,16 @@ int CoopPos_Encode(const CoopPos *in, uint8 *out, int cap) {
   W8(&w, in->dialogue_update);
   if (in->dialogue_update != kCoopDialogue_None)
     WriteDialogueWords(&w, in->dialogue_map, kCoop_DialogueMapWords);
-  if (in->dialogue_update == kCoopDialogue_Show)
+  if (in->dialogue_update == kCoopDialogue_Show || in->dialogue_update == kCoopDialogue_GameOver)
     WriteDialogueWords(&w, in->dialogue_glyphs, kCoop_DialogueGlyphWords);
+  if (in->dialogue_update == kCoopDialogue_GameOver)
+    WriteDialogueWords(&w, in->game_over_font, kCoop_GameOverFontWords);
+  W8(&w, in->has_game_over_obj);
+  if (in->has_game_over_obj)
+    WriteDialogueWords(&w, in->game_over_obj, kCoop_GameOverObjWords);
+  W8(&w, in->has_iris);
+  if (in->has_iris)
+    WriteDialogueWords(&w, in->iris, kCoop_IrisLines);
   return w.overflow ? -1 : (int)(w.p - out);
 }
 
@@ -394,13 +402,22 @@ int CoopPos_Decode(const uint8 *in, int len, CoopPos *out) {
     return -1;
   if (out->has_room_ctx && !ReadRoomCtx(&r, &out->room_ctx))
     return -1;
-  if (!R8(&r, &out->dialogue_update) || out->dialogue_update > kCoopDialogue_Clear)
+  if (!R8(&r, &out->dialogue_update) || out->dialogue_update > kCoopDialogue_GameOver)
     return -1;
   if (out->dialogue_update != kCoopDialogue_None &&
       !ReadDialogueWords(&r, out->dialogue_map, kCoop_DialogueMapWords))
     return -1;
-  if (out->dialogue_update == kCoopDialogue_Show &&
+  if ((out->dialogue_update == kCoopDialogue_Show || out->dialogue_update == kCoopDialogue_GameOver) &&
       !ReadDialogueWords(&r, out->dialogue_glyphs, kCoop_DialogueGlyphWords))
+    return -1;
+  if (out->dialogue_update == kCoopDialogue_GameOver &&
+      !ReadDialogueWords(&r, out->game_over_font, kCoop_GameOverFontWords))
+    return -1;
+  if (!R8(&r, &out->has_game_over_obj) || out->has_game_over_obj > 1 ||
+      (out->has_game_over_obj && !ReadDialogueWords(&r, out->game_over_obj, kCoop_GameOverObjWords)))
+    return -1;
+  if (!R8(&r, &out->has_iris) || out->has_iris > 1 ||
+      (out->has_iris && !ReadDialogueWords(&r, out->iris, kCoop_IrisLines)))
     return -1;
   return (int)(r.p - in);
 }

@@ -601,6 +601,11 @@ Observed in a two-PSP co-op session on the host-authoritative build
   and palette matched across 533 paired frames from the pendant sequence
   through the sword receipt and flash. The host uploads tiles incrementally
   during area entry, so a few entry frames still differ.
+- **Game Over graphics.** The guest now uses the host's per-scanline iris
+  window, the sprite tiles for the title animation, and the BG3 tilemap and
+  font data for the continue menu. It restores the local gameplay tile data
+  when the host leaves Game Over. NMI palette uploads invalidate the PPU
+  renderer's color cache so both peers display the same palette fades.
 - **Player 2 horizontal clamp is 4:3 sized.** Fixed 2026-12-27: the clamp and
   the out-of-viewport recovery in `Coop_MoveGuest` now use
   `GuestViewportHorizontalBounds` (`ZeldaGetPpuSideSpace` clamped to

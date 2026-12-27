@@ -1,4 +1,6 @@
 #include "snes/ppu.h"
+#include "snes/dma.h"
+#include "snes/snes_regs.h"
 #include <SDL.h>
 #include "coop.h"
 #include "coop_menu.h"
@@ -15,7 +17,7 @@
 enum {
   kChunk = 1024,
   kInputLoadoutSize = 4,
-  kGameMagic = 0x5a334339,
+  kGameMagic = 0x5a33433a,
   kJoinGameId = 0,
   kJoinRetryMs = 40,
   kSnapshotRetryMs = 40,
@@ -64,7 +66,9 @@ static uint32 state_seq;      // host: frames sent
 static uint32 state_tick;     // host: last sent, guest: last applied
 static uint32 guest_input_seq;
 static uint32 guest_state_ack, room_state_seq, palette_state_seq, dialogue_state_seq;
-static bool dialogue_open;
+static uint8 dialogue_kind;
+static uint32 game_over_obj_seq;
+static bool game_over_obj_active;
 static bool room_ctx_pending;
 static uint32 guest_position;
 static int16 last_sent_room = -1;
@@ -241,23 +245,54 @@ static bool HostFrame(void) {
 }
 
 static void HostCaptureDialogue(void) {
-  bool open = host_pos.module == 14 && host_pos.submodule == 2;
+  uint8 kind = kCoopDialogue_None;
+  if (host_pos.module == 14 && host_pos.submodule == 2)
+    kind = kCoopDialogue_Show;
+  else if (host_pos.module == 18 && host_pos.submodule == 9)
+    kind = kCoopDialogue_GameOver;
   const uint16 *map = g_zenv.vram + kCoop_DialogueMapAddr;
   const uint16 *glyphs = g_zenv.vram + kCoop_DialogueGlyphAddr;
+  const uint16 *font = g_zenv.vram + kCoop_GameOverFontAddr;
   // Capture after NMI so the border, character reveal and cursor match the
   // displayed frame. Keep the post-close tilemap pending until acknowledged.
-  if (open != dialogue_open ||
-      (open && (memcmp(host_pos.dialogue_map, map, sizeof(host_pos.dialogue_map)) ||
-                memcmp(host_pos.dialogue_glyphs, glyphs, sizeof(host_pos.dialogue_glyphs))))) {
+  // Leaving Game Over can switch modules before the host redraws BG3.
+  // The guest restores its pre-death map when it sees that module change.
+  if (dialogue_kind == kCoopDialogue_GameOver && kind == kCoopDialogue_None) {
+    dialogue_kind = kCoopDialogue_None;
+    dialogue_state_seq = 0;
+  }
+  if (kind != dialogue_kind ||
+      (kind && (memcmp(host_pos.dialogue_map, map, sizeof(host_pos.dialogue_map)) ||
+                memcmp(host_pos.dialogue_glyphs, glyphs, sizeof(host_pos.dialogue_glyphs)))) ||
+      (kind == kCoopDialogue_GameOver && memcmp(host_pos.game_over_font, font, sizeof(host_pos.game_over_font)))) {
     memcpy(host_pos.dialogue_map, map, sizeof(host_pos.dialogue_map));
-    if (open)
+    if (kind)
       memcpy(host_pos.dialogue_glyphs, glyphs, sizeof(host_pos.dialogue_glyphs));
+    if (kind == kCoopDialogue_GameOver)
+      memcpy(host_pos.game_over_font, font, sizeof(host_pos.game_over_font));
     dialogue_state_seq = state_seq;
-    dialogue_open = open;
+    dialogue_kind = kind;
   }
   host_pos.dialogue_update = kCoopDialogue_None;
   if ((int32)(guest_state_ack - dialogue_state_seq) < 0)
-    host_pos.dialogue_update = open ? kCoopDialogue_Show : kCoopDialogue_Clear;
+    host_pos.dialogue_update = kind ? kind : kCoopDialogue_Clear;
+}
+
+static void HostCaptureGameOver(void) {
+  bool active = host_pos.module == 18;
+  const uint16 *obj = g_zenv.vram + kCoop_GameOverObjAddr;
+  if (active && (!game_over_obj_active || memcmp(host_pos.game_over_obj, obj, sizeof(host_pos.game_over_obj)))) {
+    memcpy(host_pos.game_over_obj, obj, sizeof(host_pos.game_over_obj));
+    game_over_obj_seq = state_seq;
+  }
+  game_over_obj_active = active;
+  host_pos.has_game_over_obj = active && (int32)(guest_state_ack - game_over_obj_seq) < 0;
+
+  const DmaChannel *ch = &g_zenv.dma->channel[7];
+  host_pos.has_iris = (active || host_pos.module == 16) && (HDMAEN_copy & 0x80) &&
+      ch->aBank == 0 && ch->aAdr == 0xf2fb && ch->bAdr == (uint8)WH0;
+  if (host_pos.has_iris)
+    memcpy(host_pos.iris, hdma_table_dynamic, sizeof(host_pos.iris));
 }
 
 void Coop_HostSendState(void) {
@@ -294,6 +329,7 @@ void Coop_HostSendState(void) {
   }
   host_pos.has_palette = room_ctx_pending || (int32)(guest_state_ack - palette_state_seq) < 0;
   HostCaptureDialogue();
+  HostCaptureGameOver();
   int n = CoopPos_Encode(&host_pos, pos_payload, (int)sizeof(pos_payload));
   if (n <= 0)
     return;
@@ -555,7 +591,9 @@ static bool HostAcceptGuestJoin(const GamePacket *join) {
   // snapshot left it in.
   state_seq = state_tick = guest_state_ack = 0;
   dialogue_state_seq = 0;
-  dialogue_open = false;
+  dialogue_kind = kCoopDialogue_None;
+  game_over_obj_seq = 0;
+  game_over_obj_active = false;
   last_sent_room = -1;
   last_sent_module = 0xff;
   return true;

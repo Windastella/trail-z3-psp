@@ -218,6 +218,7 @@ void NMI_DoUpdates() {  // 8089e0
 
   if (flag_update_cgram_in_nmi) {
     memcpy(g_zenv.ppu->cgram, main_palette_buffer, 0x200);
+    g_zenv.ppu->paletteVersion++;
   }
 
   flag_update_hud_in_nmi = 0;

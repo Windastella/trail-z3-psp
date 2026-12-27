@@ -204,6 +204,27 @@ int main(void) {
   assert(CoopPos_Encode(&a, buf, sizeof(buf)) == special);
   assert(CoopPos_Decode(buf, special, &b) == -1);
 
+  a.room_ctx.special_exit = 0;
+  a.module = 18;
+  a.dialogue_update = kCoopDialogue_GameOver;
+  a.has_game_over_obj = a.has_iris = 1;
+  for (int i = 0; i < kCoop_DialogueMapWords; i++)
+    a.dialogue_map[i] = i;
+  for (int i = 0; i < kCoop_DialogueGlyphWords; i++)
+    a.dialogue_glyphs[i] = i * 13;
+  for (int i = 0; i < kCoop_GameOverFontWords; i++)
+    a.game_over_font[i] = i * 7;
+  for (int i = 0; i < kCoop_GameOverObjWords; i++)
+    a.game_over_obj[i] = i * 3;
+  for (int i = 0; i < kCoop_IrisLines; i++)
+    a.iris[i] = (255 - i) << 8 | i;
+  int death = CoopPos_Encode(&a, buf, sizeof(buf));
+  memset(&b, 0, sizeof(b));
+  assert(death > full);
+  assert(CoopPos_Decode(buf, death, &b) == death);
+  assert(memcmp(&a, &b, sizeof(a)) == 0);
+  assert(CoopPos_Decode(buf, death - 1, &b) == -1);
+
   printf("ok\n");
   return 0;
 }

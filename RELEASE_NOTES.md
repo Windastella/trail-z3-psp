@@ -24,6 +24,8 @@ TRAIL is still in beta, and the known issues listed in the 0.6.0 release still a
 
 \- **Master Sword pedestal.** The guest loads the special area's background and sprite graphics. Desktop co-op checks covered the pendant sequence, sword receipt and flash.
 
+\- **Game Over in co-op.** The guest displays the iris transition, title lettering, and continue menu. The host chooses how to continue.
+
 ## **Known issues**
 
 - Co-op guest playtest (2026-12-27):

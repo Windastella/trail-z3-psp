@@ -20,6 +20,10 @@ static uint8 s_loaded_module;
 static uint8 s_loaded_overlay;
 static uint8 s_loaded_anim_pack;
 static bool s_world_map_loaded;
+static bool s_game_over_active;
+static uint16 s_pre_death_obj[kCoop_GameOverObjWords];
+static uint16 s_pre_death_font[kCoop_GameOverFontWords];
+static uint16 s_pre_death_map[kCoop_DialogueMapWords];
 static uint16 s_playfield_vram[0x4000];
 static uint16 s_playfield_marker_tiles[0x200];
 
@@ -47,6 +51,7 @@ void CoopRender_ResetRoom(void) {
   s_loaded_overlay = 0xff;
   s_loaded_anim_pack = 0;
   s_world_map_loaded = false;
+  s_game_over_active = false;
 }
 
 bool CoopRender_RoomLoaded(void) {
@@ -310,11 +315,32 @@ static void LoadWorldMap(uint16 room) {
 static void ApplyDialogue(const CoopPos *p) {
   if (p->dialogue_update != kCoopDialogue_None)
     memcpy(g_zenv.vram + kCoop_DialogueMapAddr, p->dialogue_map, sizeof(p->dialogue_map));
-  if (p->dialogue_update == kCoopDialogue_Show)
+  if (p->dialogue_update == kCoopDialogue_Show || p->dialogue_update == kCoopDialogue_GameOver)
     memcpy(g_zenv.vram + kCoop_DialogueGlyphAddr, p->dialogue_glyphs, sizeof(p->dialogue_glyphs));
+  if (p->dialogue_update == kCoopDialogue_GameOver)
+    memcpy(g_zenv.vram + kCoop_GameOverFontAddr, p->game_over_font, sizeof(p->game_over_font));
+}
+
+static void ApplyGameOverTiles(const CoopPos *p) {
+  bool active = p->module == 18;
+  uint16 *obj = g_zenv.vram + kCoop_GameOverObjAddr;
+  uint16 *font = g_zenv.vram + kCoop_GameOverFontAddr;
+  if (active && !s_game_over_active) {
+    memcpy(s_pre_death_obj, obj, sizeof(s_pre_death_obj));
+    memcpy(s_pre_death_font, font, sizeof(s_pre_death_font));
+    memcpy(s_pre_death_map, g_zenv.vram + kCoop_DialogueMapAddr, sizeof(s_pre_death_map));
+  } else if (!active && s_game_over_active) {
+    memcpy(obj, s_pre_death_obj, sizeof(s_pre_death_obj));
+    memcpy(font, s_pre_death_font, sizeof(s_pre_death_font));
+    memcpy(g_zenv.vram + kCoop_DialogueMapAddr, s_pre_death_map, sizeof(s_pre_death_map));
+  }
+  s_game_over_active = active;
+  if (p->has_game_over_obj)
+    memcpy(obj, p->game_over_obj, sizeof(p->game_over_obj));
 }
 
 void CoopRender_ApplyPos(const CoopPos *p) {
+  ApplyGameOverTiles(p);
   if (Coop_IsPausedMenu(p->module, p->submodule)) {
     ApplyDialogue(p);
     return;
@@ -408,6 +434,10 @@ void CoopRender_ApplyPos(const CoopPos *p) {
     overworld_map_flags = p->world_map_zoom - 1;
     OverworldMap_SetupHdma();
     HDMAEN_copy = 0xc0;
+  } else if (p->has_iris) {
+    memcpy(hdma_table_dynamic, p->iris, sizeof(p->iris));
+    HdmaSetup(0, 0xf2fb, 0x41, (uint8)WH0, (uint8)WH0, 0);
+    HDMAEN_copy = 0x80;
   }
   irq_flag = 0;
 
