@@ -235,6 +235,44 @@ animated overlay or lighting effect, and a moving enemy or NPC crossing a
 background layer. Move both players in opposite directions and verify their
 actions and poses appear together while the camera follows Player 1.
 
+### 4.5 Guest boomerang ownership fix (proposed)
+
+`bash tests/coop.sh --projectiles boomerang` reproduces the bug. Both players
+allocate a boomerang, but only Player 1's moves. During
+`Coop_MoveGuest()`, the host loads Player 2's registers so
+`AncillaAdd_Boomerang()` can start the throw. The regular ancilla update
+then runs with Player 1's registers. `Ancilla05_Boomerang()` checks
+`player_handler_timer`, `button_b_frames`, and `link_item_in_hand` to
+advance its launch timer. A stationary Player 1 leaves the guest throw
+waiting to launch, or terminates it when the miscellaneous bug fixes are
+enabled. The return steering, catch bounds, and return sprite priority also
+read the live player registers, so fixing launch alone would still allow
+Player 1 to catch Player 2's throw.
+
+- Record the throwing player on each successfully allocated boomerang slot.
+  Default to Player 1 for solo play and overwrite the owner on slot reuse.
+  Keep the existing one-active-boomerang limit. Store the throw direction on
+  the boomerang so a hookshot cannot overwrite its screen-edge checks through
+  the shared `hookshot_effect_index`.
+- Resolve the owner's current coordinates, floor, and throw state on the host
+  during the existing boomerang update. Use the owner for windup, launch
+  position, return steering, catch bounds, layer priority, and action cleanup.
+  Read Player 2's saved player state through co-op accessors. Include the
+  owner's bunny state when checking launch cancellation, since
+  `link_is_bunny_mirror` is outside the current player-register swap.
+- Keep collision, motion, and OAM generation in the existing host ancilla
+  pass and use the host camera for screen-edge checks. On catch or
+  cancellation, clear the owner's throw state and the shared active-boomerang
+  flag. Cancel a guest-owned throw when the guest leaves or its room is
+  discarded. The existing sprite stream carries the result to the guest.
+
+The existing test must pass for both throwers. Add a case with the players
+standing apart and Player 1 idle. Verify that Player 2's throw starts at
+Player 2, changes direction toward Player 2 on return, passes Player 1
+without being caught, and clears Player 2's throw state on catch. Also check
+that Player 2 can throw again after a room change or rejoin and that solo
+boomerang behavior still passes.
+
 ## 5. Guest movement authority + viewport clamp
 
 In `src/coop.c` (host side only), replace the lockstep guest simulation with a

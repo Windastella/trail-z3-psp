@@ -20,11 +20,41 @@
 
 static bool guest;
 static unsigned sends;
+static unsigned bow_shots[2];
+
+typedef struct ProjectileTest {
+  const char *name;
+  uint8 item, type;
+  uint16 input;
+} ProjectileTest;
+
+static const ProjectileTest kProjectileTests[] = {
+  { "boomerang", 2, 5, 2 },
+  { "fire-rod", 6, 2, 2 },
+  { "ice-rod", 7, 11, 2 },
+  { "hookshot", 3, 31, 2 },
+  { "bomb", 4, 7, 2 },
+  { "sword-beam", 0, 12, 1 },
+};
+
+enum { kHostFire = 8, kGuestFire = 170, kProjectileEnd = 210 };
+static const ProjectileTest *projectile;
+static unsigned launches[2], projectile_slots;
+
+static bool projectile_moved[2];
+static uint16 launch_x, launch_y;
+static int launch_slot;
+static uint8 initial_magic;
+
+static unsigned GuestFireFrame(void) {
+  // Place both bombs before the first explosion can stun either player.
+  return projectile->type == 7 ? 40 : kGuestFire;
+}
 
 // Host state frame both peers dump the dungeon background for.
-enum { kDungeonDigestSeq = 60 };
+enum { kDungeonDigestSeq = 150 };
 // Host state frame the host starts walking out (the guest walked before it).
-enum { kHostWalkSeq = 200 };
+enum { kHostWalkSeq = 290 };
 
 static void TouchFile(const char *path) {
   if (path != NULL && path[0] != '\0') {
@@ -243,9 +273,65 @@ static void HostSetupTestState(void) {
   assert(main_module_index == 7 && submodule_index == 0);
   g_zenv.sram[0] = 0x5a;
   link_item_bow = link_item_boomerang = 1;
-  hud_cur_item = 1;
+  link_num_arrows = 3;
+  hud_cur_item = projectile && projectile->item ? projectile->item : 1;
+  if (projectile) {
+    link_item_hookshot = link_item_fire_rod = link_item_ice_rod = 1;
+    link_item_bombs = 3;
+    link_magic_power = initial_magic = 128;
+    link_magic_consumption = 0;
+    link_health_current = link_health_capacity;
+    link_sword_type = 2;
+    if (projectile->type == 12) {
+      // The opening sequence disables sword controls before story progress.
+      sram_progress_indicator = 1;
+      link_direction_facing = 6;
+    }
+    if (projectile->type == 7) {
+      // The opening bedspread otherwise occupies one of the two bomb slots.
+      for (int i = 0; i < 2; i++)
+        if (ancilla_type[i] == 0x20)
+          ancilla_type[i] = 0;
+    }
+  }
   Hud_UpdateEquippedItem();
   memset(g_ram + 0xf0, 0, 12);
+}
+
+int __real_AncillaAdd_Arrow(uint8 type, uint8 facing, uint8 limit, uint16 x, uint16 y);
+int __wrap_AncillaAdd_Arrow(uint8 type, uint8 facing, uint8 limit, uint16 x, uint16 y) {
+  int slot = __real_AncillaAdd_Arrow(type, facing, limit, x, y);
+  if (coop_guest_active && type == 9 && slot >= 0) {
+    assert(!guest);
+    assert(ancilla_type[slot] == 9);
+    assert(ancilla_x_vel[slot] != 0 || ancilla_y_vel[slot] != 0);
+    bow_shots[Coop_IsSimulatingGuest()]++;
+  }
+  return slot;
+}
+
+static void ObserveProjectile(void) {
+  if (guest || !projectile || !coop_guest_active)
+    return;
+  unsigned phase = Coop_StateTick();
+  unsigned player = phase >= GuestFireFrame();
+  unsigned occupied = 0;
+  for (int i = 0; i < 10; i++) {
+    if (ancilla_type[i] != projectile->type)
+      continue;
+    occupied |= 1u << i;
+    uint16 x = ancilla_x_lo[i] | (ancilla_x_hi[i] << 8);
+    uint16 y = ancilla_y_lo[i] | (ancilla_y_hi[i] << 8);
+    if (!(projectile_slots & (1u << i))) {
+      launches[player]++;
+      launch_slot = i;
+      launch_x = x;
+      launch_y = y;
+    } else if (i == launch_slot && launches[player] && (x != launch_x || y != launch_y)) {
+      projectile_moved[player] = true;
+    }
+  }
+  projectile_slots = occupied;
 }
 
 void __real_Coop_EndPlayers(void);
@@ -258,6 +344,7 @@ void __wrap_Coop_EndPlayers(void) {
     Coop_LeaveGuest();
   }
   __real_Coop_EndPlayers();
+  ObserveProjectile();
   if (displaced) {
     CoopParty party = Coop_Party();
     assert(party.guest_x == party.x && party.guest_y == party.y);
@@ -266,6 +353,37 @@ void __wrap_Coop_EndPlayers(void) {
 }
 
 bool __real_Coop_Frame(uint16 *input);
+static bool RunProjectileFrame(uint16 *input, const char *done_host, const char *done_guest) {
+  unsigned phase = Coop_StateTick();
+  if (!guest && phase == kProjectileEnd) {
+    fprintf(stderr, "%s: host=%u guest=%u moved=%d/%d bombs=%u magic=%u\n",
+            projectile->name, launches[0], launches[1],
+            projectile_moved[0], projectile_moved[1], link_item_bombs, link_magic_power);
+    TouchFile(done_host);
+  }
+  if (guest ? FileExists(done_host) : FileExists(done_guest)) {
+    if (guest) {
+      TouchFile(done_guest);
+    } else {
+      assert(launches[0] == 1 && launches[1] == 1);
+      if (projectile->type == 7) {
+        assert(link_item_bombs == 1);
+      } else {
+        assert(projectile_moved[0] && projectile_moved[1]);
+      }
+      if (projectile->type == 2 || projectile->type == 11)
+        assert(link_magic_power == initial_magic - 32);
+    }
+    SDL_Event quit = {.type = SDL_QUIT};
+    SDL_PushEvent(&quit);
+    return true;
+  }
+  unsigned fire = guest ? GuestFireFrame() : kHostFire;
+  // The guest only sends controller input. The host owns all projectile state.
+  *input = phase >= fire && phase < fire + 4 ? projectile->input : 0;
+  return __real_Coop_Frame(input);
+}
+
 bool __wrap_Coop_Frame(uint16 *input) {
   static unsigned tick, arrival, ow_tick, world_map_tick, wide_map_tick;
   static bool saw_map_exit;
@@ -275,6 +393,13 @@ bool __wrap_Coop_Frame(uint16 *input) {
   const char *done_guest = getenv("ZELDA3_COOP_DONE_GUEST");
 
   if (!tick) {
+    const char *name = getenv("ZELDA3_COOP_PROJECTILE");
+    if (name) {
+      for (int i = 0; i < countof(kProjectileTests); i++)
+        if (!strcmp(name, kProjectileTests[i].name))
+          projectile = &kProjectileTests[i];
+      assert(projectile);
+    }
     // A guest loads the host's live snapshot before its first frame, so the
     // host's live SRAM is already visible in the guest's copy.
     assert(g_zenv.sram[0] == (guest ? 0x5a : 42));
@@ -290,6 +415,11 @@ bool __wrap_Coop_Frame(uint16 *input) {
     }
   }
 
+  if (projectile) {
+    tick++;
+    return RunProjectileFrame(input, done_host, done_guest);
+  }
+
   SDL_Event quit = {.type = SDL_QUIT};
   // Both peers dump the dungeon background for the same host frame: the two
   // processes run at different speeds, so key the capture on the host's state
@@ -297,6 +427,10 @@ bool __wrap_Coop_Frame(uint16 *input) {
   if (!dungeon_digest && Coop_StateTick() >= kDungeonDigestSeq) {
     dungeon_digest = true;
     WriteBackgroundDigest(g_zenv.ppu);
+    if (!guest) {
+      assert(bow_shots[0] == 1 && bow_shots[1] == 1);
+      assert(link_num_arrows == 1);
+    }
     if (guest) {
       // The guest rebuilt the room locally and draws only the two players.
       assert(CoopRender_RoomLoaded());
@@ -436,6 +570,11 @@ bool __wrap_Coop_Frame(uint16 *input) {
     case 180: case 245: direction = 0x200; break;
     }
   }
+  // Fire through normal controls. The game allows one flying arrow at a time,
+  // so leave enough time for the host shot to hit or leave the room.
+  if ((!guest && phase >= 5 && phase < 8) ||
+      (guest && phase >= 112 && phase < 116))
+    direction = 2;  // Y
   *input = direction;
   bool ok = __real_Coop_Frame(input);
   if (check_menu) {
