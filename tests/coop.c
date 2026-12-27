@@ -132,12 +132,13 @@ static void WriteOverworldDigest(Ppu *pp) {
   // halfColor is omitted: the host toggles it every few frames (0x32/0x72),
   // so the two sides' capture frames do not have to agree on that bit.
   fprintf(f, "overworld ov=%x ring=%08x map16=%08x ovl=%08x cg=%08x oam=%08x "
-             "cm=%x/%x/%x/%x/%x bg1=%x/%d/%d/%d/%d sc=%x\n",
+             "anim=%08x cm=%x/%x/%x/%x/%x bg1=%x/%d/%d/%d/%d sc=%x\n",
           (unsigned)overlay_index,
           DigestVisibleRing(pp), Digest(dung_bg2, 0x1000 * 2),
           Digest(&pp->vram[0x1000], 0x1000 * 2),
           Digest(pp->cgram, sizeof(pp->cgram)),
           DigestOam(pp),
+          Digest(g_ram + 0xa680, 0xc00),
           pp->screenEnabled[0], pp->screenEnabled[1], pp->mathEnabled,
           pp->addSubscreen, pp->subtractColor,
           pp->bgLayer[1].tilemapAdr, pp->bgLayer[1].tilemapWider,

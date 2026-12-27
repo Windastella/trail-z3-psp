@@ -515,7 +515,10 @@ void DecompressAnimatedDungeonTiles(uint8 a) {  // 80d337
   animated_tile_vram_addr = 0x3b00;
 }
 
+uint8 overworld_animated_tile_pack;
+
 void DecompressAnimatedOverworldTiles(uint8 a) {  // 80d394
+  overworld_animated_tile_pack = a;
   Decomp_bg(&g_ram[0x14000], a);
   Do3To4Low16Bit(&g_ram[0x9000 + 0x1680], &g_ram[0x14000], 64);
   Decomp_bg(&g_ram[0x14000], a + 1);

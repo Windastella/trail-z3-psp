@@ -11,6 +11,7 @@
     "assets": "make zelda3_assets.dat",
     "start": "./zelda3",
     "start:psp": "npm run package:psp && flatpak run --filesystem=\"$PWD/build/psp/TRAIL\" org.ppsspp.PPSSPP \"$PWD/build/psp/TRAIL/EBOOT.PBP\"",
+    "start:psp:coop": "npm run package:psp && bash tools/launch_ppsspp_coop.sh",
     "package:psp": "make -f Makefile.psp pkg",
     "clean": "make clean_obj",
     "clean:linux": "make clean_obj",

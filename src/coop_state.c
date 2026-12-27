@@ -157,6 +157,7 @@ int CoopPos_Encode(const CoopPos *in, uint8 *out, int cap) {
   W8(&w, in->tmw);
   W8(&w, in->tsw);
   WBytes(&w, in->sc, sizeof(in->sc));
+  W8(&w, in->anim_pack);
   W8(&w, in->anim_phase);
   W16(&w, (uint16)in->bg1h);
   W16(&w, (uint16)in->bg1v);
@@ -220,6 +221,7 @@ int CoopPos_Decode(const uint8 *in, int len, CoopPos *out) {
   ok &= R8(&r, &out->tmw);
   ok &= R8(&r, &out->tsw);
   ok &= RBytes(&r, out->sc, sizeof(out->sc));
+  ok &= R8(&r, &out->anim_pack);
   ok &= R8(&r, &out->anim_phase);
   ok &= R16(&r, &t16); out->bg1h = (int16)t16;
   ok &= R16(&r, &t16); out->bg1v = (int16)t16;

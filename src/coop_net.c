@@ -13,7 +13,7 @@
 // the live SNES snapshot from the host, then the host streams deltas from it.
 enum {
   kChunk = 1024,
-  kGameMagic = 0x5a334333,
+  kGameMagic = 0x5a334334,
   kJoinGameId = 0,
   kJoinRetryMs = 40,
   kSnapshotRetryMs = 40,

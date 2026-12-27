@@ -2,6 +2,7 @@
 #include "zelda_rtl.h"
 #include "variables.h"
 #include "assets.h"
+#include "load_gfx.h"
 #include "player.h"
 #include "player_oam.h"
 #include "nmi.h"
@@ -837,7 +838,9 @@ void Coop_CapturePos(CoopPos *out) {
   out->windows[6] = ppu->window2right;
   out->tmw = ppu->screenWindowed[0];
   out->tsw = ppu->screenWindowed[1];
-  out->anim_phase = (uint8)(word_7EC00F >> 10);
+  out->anim_pack = player_is_indoors ? 0 : overworld_animated_tile_pack;
+  out->anim_phase = (animated_tile_data_src >= 0xa680 && animated_tile_data_src <= 0xae80)
+      ? (uint8)((animated_tile_data_src - 0xa680) >> 10) : 0;
   for (int i = 0; i < 4; i++) {
     const BgLayer *bg = &ppu->bgLayer[i];
     out->sc[i] = (uint8)((bg->tilemapAdr >> 8) | (bg->tilemapWider ? 1 : 0) |

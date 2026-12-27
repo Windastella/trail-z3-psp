@@ -17,6 +17,7 @@
 static int s_loaded_room = -1;
 static uint8 s_loaded_module;
 static uint8 s_loaded_overlay;
+static uint8 s_loaded_anim_pack;
 
 // Rebuild an overworld ambient overlay (rain 0x9f, forest, mist, ...) into the
 // BG1 tilemap locally. The host blends it over BG2 with CGADSUB/TS and scrolls
@@ -40,6 +41,7 @@ void CoopRender_ResetRoom(void) {
   s_loaded_room = -1;
   s_loaded_module = 0;
   s_loaded_overlay = 0xff;
+  s_loaded_anim_pack = 0;
 }
 
 bool CoopRender_RoomLoaded(void) {
@@ -101,7 +103,6 @@ static void LoadOverworldRoom(const CoopRoomCtx *ctx) {
   overworld_screen_index = sc;
   overworld_area_index = sc;
   Overworld_LoadGFXAndScreenSize();
-  DecompressAnimatedOverworldTiles((sc & 0x40) ? 0x5a : 0x58);
   InitializeTilesets();
   OverworldLoadScreensPaletteSet();
   Overworld_LoadPalettes(kOverworldBgPalettes[sc], overworld_sprite_palettes[sc]);
@@ -316,6 +317,12 @@ void CoopRender_ApplyPos(const CoopPos *p) {
     zelda_ppu_write(BG1SC + i, p->sc[i]);
   // Animated background tiles: the same frame of the animation as the host
   // (the host uploads them from its NMI).
+  if (s_loaded_module == 9 && p->room == s_loaded_room &&
+      (p->anim_pack == 0x58 || p->anim_pack == 0x5a) &&
+      (p->anim_pack != s_loaded_anim_pack || animated_tile_vram_addr != 0x3c00)) {
+    DecompressAnimatedOverworldTiles(p->anim_pack);
+    s_loaded_anim_pack = p->anim_pack;
+  }
   animated_tile_data_src = (uint16)(0xa680 + ((p->anim_phase % 3) << 10));
   if (animated_tile_vram_addr)
     memcpy(&g_zenv.vram[animated_tile_vram_addr], &g_ram[animated_tile_data_src], 0x400);

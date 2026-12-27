@@ -29,6 +29,7 @@ void LoadItemGFXIntoWRAM4BPPBuffer();
 void DecompressSwordGraphics();
 void DecompressShieldGraphics();
 void DecompressAnimatedDungeonTiles(uint8 a);
+extern uint8 overworld_animated_tile_pack;
 void DecompressAnimatedOverworldTiles(uint8 a);
 void LoadItemGFX_Auxiliary();
 void LoadFollowerGraphics();

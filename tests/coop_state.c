@@ -49,6 +49,7 @@ int main(void) {
   a.coldata[2] = 128;
   for (int i = 0; i < 4; i++)
     a.sc[i] = (uint8)(0x13 + i);
+  a.anim_pack = 0x5a;
   a.anim_phase = 2;
   a.windows[3] = 42;
   a.tmw = 17;

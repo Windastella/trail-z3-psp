@@ -71,6 +71,7 @@ typedef struct CoopPos {
   uint16 palette[256];
   uint8 windows[7], tmw, tsw;   // W12SEL through WH3, plus screen masks
   uint8 sc[4];                    // BG1SC..BG4SC (tilemap address + size bits)
+  uint8 anim_pack;                // host-selected overworld graphics pack
   uint8 anim_phase;               // animated background tile phase (0..2)
   int16 bg1h, bg1v, bg2h, bg2v;   // BG1/BG2 scroll
   uint8 extra_left, extra_right, extra_bottom;
