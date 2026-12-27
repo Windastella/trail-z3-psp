@@ -15,6 +15,7 @@
 #include "src/variables.h"
 #include "src/hud.h"
 #include "snes/ppu.h"
+#include "snes/dma.h"
 
 static bool guest;
 static unsigned sends;
@@ -147,6 +148,18 @@ static void WriteOverworldDigest(Ppu *pp) {
   fclose(f);
 }
 
+static void WriteWorldMapDigest(Ppu *ppu) {
+  const char *path = getenv("ZELDA3_COOP_BGDIGEST");
+  FILE *f = path ? fopen(path, "a") : NULL;
+  if (!f)
+    return;
+  fprintf(f, "world map=%08x center=%d/%d scale=%d/%d\n",
+          Digest(ppu->vram, 0x4000 * sizeof(uint16)),
+          ppu->m7matrix[4], ppu->m7matrix[5],
+          ppu->m7matrix[0], ppu->m7matrix[3]);
+  fclose(f);
+}
+
 // Packet kinds of coop_net.c's GamePacket header.
 enum {
   kPacket_SnapshotRequest = 3,
@@ -253,7 +266,8 @@ void __wrap_Coop_EndPlayers(void) {
 
 bool __real_Coop_Frame(uint16 *input);
 bool __wrap_Coop_Frame(uint16 *input) {
-  static unsigned tick, arrival, ow_tick;
+  static unsigned tick, arrival, ow_tick, world_map_tick, wide_map_tick;
+  static bool saw_map_exit;
   static uint16 guest_start_x, guest_start_y;
   static bool guest_seen, guest_moved, dungeon_digest, restored_digest, host_walk;
   const char *done_host = getenv("ZELDA3_COOP_DONE_HOST");
@@ -313,6 +327,18 @@ bool __wrap_Coop_Frame(uint16 *input) {
     // be streamed as a patch and applied by the guest before the digest below.
     g_zenv.ppu->vram[0x1234 / 2] ^= 0x0001;
   }
+  Ppu *ppu = g_zenv.ppu;
+  if (!world_map_tick && ppu->mode == 7 && ppu->brightness == 15)
+    world_map_tick = tick;
+  if (world_map_tick && tick == world_map_tick + 5)
+    WriteWorldMapDigest(ppu);
+  if (!wide_map_tick && world_map_tick && ppu->mode == 7 &&
+      g_zenv.dma->channel[6].aAdr == 0xbdcf)
+    wide_map_tick = tick;
+  if (wide_map_tick && tick == wide_map_tick + 5)
+    WriteWorldMapDigest(ppu);
+  if (world_map_tick && ppu->mode == 1 && ppu->brightness == 15)
+    saw_map_exit = true;
   if (guest) {
     // Once the guest has loaded the overworld screen, let it settle and dump
     // its overworld background too.
@@ -321,7 +347,7 @@ bool __wrap_Coop_Frame(uint16 *input) {
     if (ow_tick && tick == ow_tick + 30)
       WriteOverworldDigest(g_zenv.ppu);
     if (FileExists(done_host)) {
-      assert(ow_tick != 0);
+      assert(ow_tick != 0 && wide_map_tick != 0 && saw_map_exit);
       TouchFile(done_guest);
       SDL_PushEvent(&quit);
       tick++;
@@ -348,9 +374,11 @@ bool __wrap_Coop_Frame(uint16 *input) {
     }
     if (!arrival && main_module_index == 9 && !submodule_index && g_zenv.ppu->player2Count)
       arrival = tick;
-    if (arrival && tick == arrival + 60) {
+    if (arrival && tick == arrival + 60)
       WriteOverworldDigest(g_zenv.ppu);
-      TouchFile(done_host);  // let the guest quit
+    if (arrival && tick == arrival + 260) {
+      assert(wide_map_tick != 0 && saw_map_exit);
+      TouchFile(done_host);
     }
     if (FileExists(done_guest)) {
       assert(guest_moved);
@@ -379,6 +407,9 @@ bool __wrap_Coop_Frame(uint16 *input) {
       direction = p < 14 ? 0x40 : p < 20 ? 0x60 : 0x20;
     }
   }
+  if (!guest && arrival &&
+      (tick == arrival + 65 || tick == arrival + 135 || tick == arrival + 200))
+    direction = 0x200;  // X opens the map, zooms out, then closes it
   *input = direction;
   bool ok = __real_Coop_Frame(input);
   tick++;

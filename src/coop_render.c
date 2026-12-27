@@ -7,6 +7,7 @@
 #include "load_gfx.h"
 #include "misc.h"
 #include "nmi.h"
+#include "messaging.h"
 #include "assets.h"
 #include "snes/ppu.h"
 #include "snes/snes_regs.h"
@@ -18,6 +19,9 @@ static int s_loaded_room = -1;
 static uint8 s_loaded_module;
 static uint8 s_loaded_overlay;
 static uint8 s_loaded_anim_pack;
+static bool s_world_map_loaded;
+static uint16 s_playfield_vram[0x4000];
+static uint16 s_playfield_marker_tiles[0x200];
 
 // Rebuild an overworld ambient overlay (rain 0x9f, forest, mist, ...) into the
 // BG1 tilemap locally. The host blends it over BG2 with CGADSUB/TS and scrolls
@@ -42,6 +46,7 @@ void CoopRender_ResetRoom(void) {
   s_loaded_module = 0;
   s_loaded_overlay = 0xff;
   s_loaded_anim_pack = 0;
+  s_world_map_loaded = false;
 }
 
 bool CoopRender_RoomLoaded(void) {
@@ -221,7 +226,7 @@ static void ApplyOtherSprites(Ppu *ppu, const CoopPos *p) {
 
 // Host player: sprites live in the main OAM (at the host's slots) and their
 // tiles in VRAM.
-static void ApplyHostPlayer(Ppu *ppu, const CoopLinkPose *lp, int base) {
+static void ApplyHostPlayer(Ppu *ppu, const CoopLinkPose *lp, int base, bool upload_tiles) {
   for (int i = 0; i < 128; i++) {
     ppu->oam[i * 2] = 0xf000;  // y = 0xf0 hides the sprite
     ppu->oam[i * 2 + 1] = 0;
@@ -237,7 +242,7 @@ static void ApplyHostPlayer(Ppu *ppu, const CoopLinkPose *lp, int base) {
     int hi = (lp->ext[i] & 1) | ((lp->ext[i] >> 1) & 1) << 1;
     ppu->oam[0x100 + (s >> 3)] |= hi << (2 * (s & 7));
   }
-  if (n) {
+  if (n && upload_tiles) {
     SelectLinkGraphics(lp);
     UploadLinkTiles();
   }
@@ -273,9 +278,31 @@ static void ApplyGuestPlayer(Ppu *ppu, const CoopLinkPose *lp) {
   memcpy(tiles + 0x190, g_ram + dma_source_addr_13, 64);
 }
 
+static void LoadWorldMap(uint16 room) {
+  uint16 *vram = g_zenv.vram;
+  memcpy(s_playfield_vram, vram, sizeof(s_playfield_vram));
+  memcpy(s_playfield_marker_tiles, vram + 0x4600, sizeof(s_playfield_marker_tiles));
+  WorldMap_FillTilemapWithEF();
+  TransferMode7Characters();
+  NMI_UpdateLoadLightWorldMap();
+  if (room & 0x40) {
+    memcpy(g_ram + 0x1000, kDarkOverworldTilemap, 1024);
+    NMI_UploadDarkWorldMap();
+  }
+  WorldMap_LoadSpriteGFX();
+  NMI_UpdateBGCharHalf();
+  s_world_map_loaded = true;
+}
+
 void CoopRender_ApplyPos(const CoopPos *p) {
   Ppu *ppu = g_zenv.ppu;
-  if (p->has_room_ctx) {
+  bool world_map = p->world_map_zoom != 0;
+  if (!world_map && s_world_map_loaded) {
+    memcpy(ppu->vram, s_playfield_vram, sizeof(s_playfield_vram));
+    memcpy(ppu->vram + 0x4600, s_playfield_marker_tiles, sizeof(s_playfield_marker_tiles));
+    s_world_map_loaded = false;
+  }
+  if (!world_map && p->has_room_ctx) {
     uint8 mod = p->room_ctx.module == 11 ? 9 : p->room_ctx.module;
     if (p->room_ctx.room != s_loaded_room || mod != s_loaded_module) {
       if (mod == 7)
@@ -286,7 +313,7 @@ void CoopRender_ApplyPos(const CoopPos *p) {
   }
   // Overworld ambient overlay (rain/forest/mist): rebuilt into the BG1 tilemap
   // when the overlay id changes (and after a room reload).
-  if (s_loaded_module == 9) {
+  if (!world_map && s_loaded_module == 9) {
     if (p->overlay_id == 0)
       s_loaded_overlay = 0;
     else if (p->overlay_id != s_loaded_overlay)
@@ -317,14 +344,14 @@ void CoopRender_ApplyPos(const CoopPos *p) {
     zelda_ppu_write(BG1SC + i, p->sc[i]);
   // Animated background tiles: the same frame of the animation as the host
   // (the host uploads them from its NMI).
-  if (s_loaded_module == 9 && p->room == s_loaded_room &&
+  if (!world_map && s_loaded_module == 9 && p->room == s_loaded_room &&
       (p->anim_pack == 0x58 || p->anim_pack == 0x5a) &&
       (p->anim_pack != s_loaded_anim_pack || animated_tile_vram_addr != 0x3c00)) {
     DecompressAnimatedOverworldTiles(p->anim_pack);
     s_loaded_anim_pack = p->anim_pack;
   }
   animated_tile_data_src = (uint16)(0xa680 + ((p->anim_phase % 3) << 10));
-  if (animated_tile_vram_addr)
+  if (!world_map && animated_tile_vram_addr)
     memcpy(&g_zenv.vram[animated_tile_vram_addr], &g_ram[animated_tile_data_src], 0x400);
   zelda_ppu_write(BG1HOFS, (uint8)p->bg1h);
   zelda_ppu_write(BG1HOFS, (uint8)(p->bg1h >> 8));
@@ -338,8 +365,22 @@ void CoopRender_ApplyPos(const CoopPos *p) {
   ppu->extraRightCur = p->extra_right;
   ppu->extraBottomCur = p->extra_bottom;
 
-  // No HDMA/IRQ effects on the guest (the background is rebuilt locally).
   HDMAEN_copy = 0;
+  if (world_map) {
+    if (!s_world_map_loaded)
+      LoadWorldMap(p->room);
+    zelda_ppu_write(M7B, 0);
+    zelda_ppu_write(M7B, 0);
+    zelda_ppu_write(M7C, 0);
+    zelda_ppu_write(M7C, 0);
+    zelda_ppu_write(M7X, (uint8)p->world_map_x);
+    zelda_ppu_write(M7X, (uint8)(p->world_map_x >> 8));
+    zelda_ppu_write(M7Y, (uint8)p->world_map_y);
+    zelda_ppu_write(M7Y, (uint8)(p->world_map_y >> 8));
+    overworld_map_flags = p->world_map_zoom - 1;
+    OverworldMap_SetupHdma();
+    HDMAEN_copy = 0xc0;
+  }
   irq_flag = 0;
 
   // Dynamic background patches: words that differ from what we built when the
@@ -359,7 +400,7 @@ void CoopRender_ApplyPos(const CoopPos *p) {
   if (s_loaded_module == 9 && (p->module == 9 || p->module == 11))
     BuildOverworldRing(p);
 
-  ApplyHostPlayer(ppu, &p->host, p->host_oam_base & 0x7f);
+  ApplyHostPlayer(ppu, &p->host, p->host_oam_base & 0x7f, !world_map);
   ApplyGuestPlayer(ppu, &p->guest);
   ApplyOtherSprites(ppu, p);
 

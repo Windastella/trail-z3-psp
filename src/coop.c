@@ -11,6 +11,7 @@
 #include "dungeon.h"
 #include "overworld.h"
 #include "snes/ppu.h"
+#include "snes/dma.h"
 
 // Only player-local registers are exchanged. Room state, enemies, health,
 // ammunition, acquired upgrades and story flags always belong to one world.
@@ -838,6 +839,12 @@ void Coop_CapturePos(CoopPos *out) {
   out->windows[6] = ppu->window2right;
   out->tmw = ppu->screenWindowed[0];
   out->tsw = ppu->screenWindowed[1];
+  out->world_map_zoom = 0;
+  if (out->module == 14 && out->submodule == 7 && (out->bgmode & 7) == 7) {
+    out->world_map_zoom = 1 + (g_zenv.dma->channel[6].aAdr == 0xbdd6);
+    out->world_map_x = M7X_copy;
+    out->world_map_y = M7Y_copy;
+  }
   out->anim_pack = player_is_indoors ? 0 : overworld_animated_tile_pack;
   out->anim_phase = (animated_tile_data_src >= 0xa680 && animated_tile_data_src <= 0xae80)
       ? (uint8)((animated_tile_data_src - 0xa680) >> 10) : 0;

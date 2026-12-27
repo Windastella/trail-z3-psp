@@ -122,6 +122,9 @@ int main(void) {
   assert(CoopPos_Encode(&a, buf, 16) == -1);
 
   // A busy screen and a room context must fit the reassembly buffer.
+  a.world_map_zoom = 2;
+  a.world_map_x = 256;
+  a.world_map_y = 456;
   a.has_palette = 1;
   a.palette[255] = 0x7fff;
   a.oam_count = kCoop_MaxOamSprites;
