@@ -45,7 +45,11 @@ run_pair() {
   fi
 }
 
-if [[ ${1-} == --projectiles ]]; then
+if [[ ${1-} == --carry ]]; then
+  ZELDA3_COOP_CARRY=terrain run_pair carry-terrain
+  ZELDA3_COOP_CARRY=bomb run_pair carry-bomb
+  ZELDA3_COOP_CARRY=contested-bomb run_pair carry-contested-bomb
+elif [[ ${1-} == --projectiles ]]; then
   shift
   if [[ $# == 0 ]]; then
     set -- boomerang fire-rod ice-rod hookshot bomb sword-beam

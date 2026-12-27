@@ -25,6 +25,7 @@ enum {
   kPlayerState_HoldUpItem = 21,
   kPlayerState_AsleepInBed = 22,
   kPlayerState_PermaBunny = 23,
+  kPlayerState_HeavyLift = 24,
   kPlayerState_ReceivingEther = 25,
   kPlayerState_ReceivingBombos = 26,
   kPlayerState_OpeningDesertPalace = 27,

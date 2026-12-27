@@ -114,6 +114,7 @@ void Sprite_SpawnThrowableTerrain(uint8 what, uint16 x, uint16 y);
 int Sprite_SpawnThrowableTerrain_silently(uint8 what, uint16 x, uint16 y);
 void Sprite_SpawnSecret(int k);
 void Sprite_Main();
+void Sprite_DropCarried(int k);
 void Oam_ResetRegionBases();
 void Sprite_TimersAndOam(int k);
 void Sprite_Get16BitCoords(int k);

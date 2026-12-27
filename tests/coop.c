@@ -16,10 +16,13 @@
 #include "src/variables.h"
 #include "src/hud.h"
 #include "src/misc.h"
+#include "src/sprite.h"
+#include "src/ancilla.h"
 #include "snes/ppu.h"
 #include "snes/dma.h"
 
-static bool guest;
+static bool guest, test_carry, carry_bomb, carry_contested;
+static int carry_slot = -1;
 static unsigned sends;
 static unsigned bow_shots[2];
 static bool arrows_overlap;
@@ -215,7 +218,7 @@ ssize_t __wrap_sendto(int fd, const void *buf, size_t len, int flags,
     uint32 seq;
     memcpy(&seq, (const uint8 *)buf + 8, sizeof(seq));
     // Drop the frame that erases the dialogue. A later frame must clear it.
-    if (!projectile && seq == kDialogueCloseSeq + 1)
+    if (!projectile && !test_carry && seq == kDialogueCloseSeq + 1)
       return (ssize_t)len;
     static bool dropped_room;
     if (!dropped_room) {
@@ -359,8 +362,78 @@ static void GuestViewportBounds(int *left, int *right) {
   *right = 256 + IntMin(IntMax(extra_right, 0), side);
 }
 
+static bool carry_started;
+
+static void CheckGuestCarry(void) {
+  unsigned tick = Coop_StateTick();
+  if (tick < 12)
+    return;
+  bool host_holding = (link_state_bits & 0x80) != 0;
+  if (!carry_contested)
+    assert(!host_holding);
+  if (tick == 12 && carry_contested)
+    link_direction_facing = 0;
+  assert(Coop_EnterGuest());
+  if (tick == 12) {
+    if (!carry_contested)
+      link_x_coord += 32;
+    link_direction_facing = 0;
+    if (carry_bomb) {
+      link_item_bombs = 1;
+      AncillaAdd_Bomb(7, 1);
+      for (int i = 0; i < 5; i++) {
+        if (ancilla_type[i] == 7)
+          carry_slot = i;
+      }
+      assert(carry_slot >= 0);
+    } else {
+      Sprite_SpawnThrowableTerrain(0, link_x_coord, link_y_coord);
+      for (int i = 0; i < 16; i++) {
+        if (sprite_state[i] == 10)
+          carry_slot = i;
+      }
+      assert(carry_slot >= 0);
+      link_state_bits = 0x80;
+      tile_action_index = 1;
+      link_picking_throw_state = 1;
+      some_animation_timer = 6;
+      some_animation_timer_steps = 0;
+      carry_started = true;
+    }
+  }
+  if (carry_contested) {
+    if (tick == 65) {
+      assert(host_holding && !(link_state_bits & 0x80));
+      assert(ancilla_K[carry_slot] == 3 && !ancilla_L[carry_slot]);
+    }
+    if (tick == 80)
+      assert(!host_holding && !(link_state_bits & 0x80) && ancilla_L[carry_slot]);
+    Coop_LeaveGuest();
+    return;
+  }
+  if (carry_bomb && (link_state_bits & 0x80) && !carry_started)
+    carry_started = true;
+  if (tick == 65) {
+    assert(carry_started && (link_state_bits & 0x80));
+    assert(link_picking_throw_state == 0);
+    assert(!carry_bomb ? sprite_state[carry_slot] == 10 : ancilla_K[carry_slot] == 3 && !ancilla_L[carry_slot]);
+    uint16 x = carry_bomb ? Ancilla_GetX(carry_slot) : Sprite_GetX(carry_slot);
+    assert(abs((int)x - link_x_coord) < 16);
+  }
+  if (tick == 80) {
+    assert(carry_started && !(link_state_bits & 0x80));
+    assert(!carry_bomb ? sprite_state[carry_slot] != 10 : ancilla_L[carry_slot] != 0);
+  }
+  Coop_LeaveGuest();
+}
+
 void __real_Coop_EndPlayers(void);
 void __wrap_Coop_EndPlayers(void) {
+  if (test_carry) {
+    CheckGuestCarry();
+    __real_Coop_EndPlayers();
+    return;
+  }
   // Force an offscreen position before the host prepares the frame.
   bool displaced = Coop_StateTick() == 30;
   // A guest inside the wide side space must stay where it is. Retried until a
@@ -497,6 +570,10 @@ bool __wrap_Coop_Frame(uint16 *input) {
   const char *done_guest = getenv("ZELDA3_COOP_DONE_GUEST");
 
   if (!tick) {
+    const char *carry = getenv("ZELDA3_COOP_CARRY");
+    test_carry = carry != NULL;
+    carry_contested = carry && !strcmp(carry, "contested-bomb");
+    carry_bomb = carry_contested || (carry && !strcmp(carry, "bomb"));
     const char *name = getenv("ZELDA3_COOP_PROJECTILE");
     if (name) {
       for (int i = 0; i < countof(kProjectileTests); i++)
@@ -522,6 +599,29 @@ bool __wrap_Coop_Frame(uint16 *input) {
   if (projectile) {
     tick++;
     return RunProjectileFrame(input, done_host, done_guest);
+  }
+  if (test_carry) {
+    unsigned phase = Coop_StateTick();
+    if (phase >= 95) {
+      SDL_Event quit = {.type = SDL_QUIT};
+      SDL_PushEvent(&quit);
+      return true;
+    }
+    bool press_a = guest ? (carry_bomb && phase >= 24 && phase <= 27) ||
+                           (phase >= 70 && phase <= 73) : phase >= 60 && phase <= 63;
+    if (carry_contested)
+      press_a = !guest && phase >= 70 && phase <= 73;
+    *input = press_a ? 0x100 : 0;
+    bool ok = __real_Coop_Frame(input);
+    if (ok && carry_contested && !guest && phase == 24) {
+      // Give both players an A edge in the same simulation tick.
+      assert(Coop_EnterGuest());
+      filtered_joypad_L |= kJoypadL_A;
+      Coop_LeaveGuest();
+      filtered_joypad_L |= kJoypadL_A;
+    }
+    tick++;
+    return ok;
   }
 
   if (!guest && Coop_StateTick() == kDialogueOpenSeq) {

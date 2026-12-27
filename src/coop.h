@@ -35,6 +35,12 @@ extern uint32 coop_guest_transition_rejects;
 void Coop_EndPlayers(void);
 bool Coop_EnterGuest(void);
 void Coop_LeaveGuest(void);
+bool Coop_EnterGuestCarry(void);
+bool Coop_GuestOwnsSprite(int k);
+bool Coop_GuestLiftingAncilla(int k);
+void Coop_RejectGuestAncillaLift(void);
+void Coop_ClaimCarriedSprite(int k);
+void Coop_ClearGuestSpriteTarget(void);
 void Coop_LocalHud(uint16 *dst);
 
 // Host-authoritative co-op (COOP_HOST_AUTHORITY.md): the guest is a thin

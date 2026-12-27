@@ -663,7 +663,23 @@ void Ancilla_ExecuteAll() {  // 88832b
   }
 }
 
+static void Ancilla_FindLiftTarget(int k);
+
 void Ancilla_ExecuteOne(uint8 type, int k) {  // 88833c
+  bool liftable = (type == 7 || type == 0x2c) && coop_guest_active &&
+      !Coop_IsSimulatingGuest();
+  bool host_target = liftable && flag_is_ancilla_to_pick_up == k + 1;
+  bool host_lift = host_target && (link_state_bits & 0x80);
+  bool guest_lift = liftable && Coop_GuestLiftingAncilla(k);
+  // A simultaneous grab goes to the host. The guest can still select the
+  // object while both players are nearby and neither has started lifting it.
+  if (guest_lift && host_target) {
+    if (host_lift)
+      Coop_RejectGuestAncillaLift();
+    else
+      flag_is_ancilla_to_pick_up = 0;
+  }
+  bool entered = guest_lift && !host_lift && Coop_EnterGuestCarry();
   if (k < 6) {
     ancilla_oam_idx[k] = Ancilla_AllocateOamFromRegion_A_or_D_or_F(k, ancilla_numspr[k]);
   }
@@ -672,6 +688,21 @@ void Ancilla_ExecuteOne(uint8 type, int k) {  // 88833c
     ancilla_timer[k]--;
 
   kAncilla_Funcs[type - 1](k);
+  if (entered) {
+    if (ancilla_type[k] != type && flag_is_ancilla_to_pick_up == k + 1) {
+      flag_is_ancilla_to_pick_up = 0;
+      if (link_state_bits & 0x80)
+        link_picking_throw_state = 2;
+    }
+    Coop_LeaveGuest();
+  } else if (liftable && ancilla_type[k] == type && !(ancilla_L[k] | ancilla_R[k]) &&
+             !host_lift && Coop_EnterGuest()) {
+    if (flag_is_ancilla_to_pick_up == k + 1)
+      flag_is_ancilla_to_pick_up = 0;
+    if (!flag_is_ancilla_to_pick_up)
+      Ancilla_FindLiftTarget(k);
+    Coop_LeaveGuest();
+  }
 }
 
 void Ancilla13_IceRodSparkle(int k) {  // 888435
@@ -1679,8 +1710,25 @@ void Bomb_CheckSpriteAndPlayerDamage(int k) {  // 889815
 
 }
 
+static const uint8 kAncilla_Liftable_Delay[3] = {16, 8, 9};
+
+static void Ancilla_FindLiftTarget(int k) {
+  CheckPlayerCollOut coll;
+  if (ancilla_item_to_link[k] || link_state_bits || !Ancilla_CheckLinkCollision(k, 0, &coll) || ancilla_floor[k] != link_is_on_lower_level)
+    return;
+  if (coll.r8 >= 16 || coll.r10 >= 12) {
+    int j = (coll.r8 >= coll.r10) ? (sign8(coll.r4) ? 1 : 0) : (sign8(coll.r6) ? 3 : 2);
+    if (j * 2 != link_direction_facing)
+      return;
+  }
+  flag_is_ancilla_to_pick_up = k + 1;
+  ancilla_K[k] = 0;
+  ancilla_aux_timer[k] = kAncilla_Liftable_Delay[0];
+  ancilla_L[k] = 0;
+  ancilla_z[k] = 0;
+}
+
 void Ancilla_HandleLiftLogic(int k) {  // 889976
-  static const uint8 kAncilla_Liftable_Delay[3] = {16, 8, 9};
 
   if (ancilla_R[k]) {
 label_6:
@@ -1706,19 +1754,7 @@ label_6:
     if (!flag_is_ancilla_to_pick_up) {
 clear_pickup_item:
       flag_is_ancilla_to_pick_up = 0;
-      CheckPlayerCollOut coll;
-      if (ancilla_item_to_link[k] || link_state_bits || !Ancilla_CheckLinkCollision(k, 0, &coll) || ancilla_floor[k] != link_is_on_lower_level)
-        return;
-      if (coll.r8 >= 16 || coll.r10 >= 12) {
-        int j = (coll.r8 >= coll.r10) ? (sign8(coll.r4) ? 1 : 0) : (sign8(coll.r6) ? 3 : 2);
-        if (j * 2 != link_direction_facing)
-          return;
-      }
-      flag_is_ancilla_to_pick_up = k + 1;
-      ancilla_K[k] = 0;
-      ancilla_aux_timer[k] = kAncilla_Liftable_Delay[0];
-      ancilla_L[k] = 0;
-      ancilla_z[k] = 0;
+      Ancilla_FindLiftTarget(k);
       return;
     }
 

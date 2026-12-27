@@ -1021,7 +1021,9 @@ void Sprite_SpawnImmediatelySmashedTerrain(uint8 what, uint16 x, uint16 y) {  //
 
 void Sprite_SpawnThrowableTerrain(uint8 what, uint16 x, uint16 y) {  // 86814b
   sound_effect_1 = Link_CalculateSfxPan() | 29;
-  Sprite_SpawnThrowableTerrain_silently(what, x, y);
+  int k = Sprite_SpawnThrowableTerrain_silently(what, x, y);
+  if (k >= 0 && coop_guest_active)
+    Coop_ClaimCarriedSprite(k);
 }
 
 int Sprite_SpawnThrowableTerrain_silently(uint8 what, uint16 x, uint16 y) {  // 868156
@@ -1125,6 +1127,7 @@ void Sprite_Main() {  // 868328
   Follower_Main();
   byte_7E0FB2 = flag_is_sprite_to_pick_up;
   flag_is_sprite_to_pick_up = 0;
+  Coop_ClearGuestSpriteTarget();
   HIBYTE(dungmap_var8) = 0x80;
 
   if (set_when_damaging_enemies & 0x7f)
@@ -1212,9 +1215,13 @@ void Sprite_Get16BitCoords(int k) {  // 8684c1
 
 void Sprite_ExecuteSingle(int k) {  // 8684e2
   uint8 st = sprite_state[k];
+  bool guest_carry = st == 10 && Coop_GuestOwnsSprite(k);
+  bool entered = guest_carry && Coop_EnterGuestCarry();
   if (st != 0)
     Sprite_TimersAndOam(k);
   kSprite_ExecuteSingle[st](k);
+  if (entered)
+    Coop_LeaveGuest();
 }
 
 void Sprite_inactiveSprite(int k) {  // 868510
@@ -1637,14 +1644,18 @@ void CarriedSprite_CheckForThrow(int k) {  // 86df6d
 
   SpriteSfx_QueueSfx3WithPan(k, 0x13);
   link_picking_throw_state = 2;
-  sprite_state[k] = sprite_unk4[k];
-  sprite_z_vel[k] = 0;
-  sprite_unk3[k] = 0;
-  sprite_flags3[k] = sprite_flags3[k] & ~0x10 | kSpriteInit_Flags3[sprite_type[k]] & 0x10;
+  Sprite_DropCarried(k);
   int j = link_direction_facing >> 1;
   sprite_x_vel[k] = kSpriteHeld_Throw_Xvel[j];
   sprite_y_vel[k] = kSpriteHeld_Throw_Yvel[j];
   sprite_z_vel[k] = kSpriteHeld_Throw_Zvel[j];
+}
+
+void Sprite_DropCarried(int k) {
+  sprite_state[k] = sprite_unk4[k];
+  sprite_unk3[k] = 0;
+  sprite_flags3[k] = sprite_flags3[k] & ~0x10 | kSpriteInit_Flags3[sprite_type[k]] & 0x10;
+  sprite_x_vel[k] = sprite_y_vel[k] = sprite_z_vel[k] = 0;
   sprite_delay_aux4[k] = 0;
 }
 
@@ -2603,20 +2614,39 @@ bool Sprite_SetupHitBox00(int k) {  // 86f1f6
          (uint16)(link_y_coord - cur_sprite_y + sprite_z[k] + 16) < 24;
 }
 
-bool Sprite_ReturnIfLifted(int k) {  // 86f228
+static bool Sprite_TryLift(int k);
+
+static bool Sprite_TryLiftStrict(int k) {  // 86f228
   if (submodule_index | button_b_frames | flag_unk1 || sprite_floor[k] != link_is_on_lower_level)
     return false;
   for (int j = 15; j >= 0; j--)
-    if (sprite_state[j] == 10)
+    if (sprite_state[j] == 10 && Coop_GuestOwnsSprite(j) == Coop_IsSimulatingGuest())
       return false;
   if (sprite_type[k] != 0xb && sprite_type[k] != 0x4a && (sprite_x_vel[k] | sprite_y_vel[k]) != 0)
     return false;
   if (link_is_running)
     return false;
-  return Sprite_ReturnIfLiftedPermissive(k);
+  return Sprite_TryLift(k);
 }
 
-bool Sprite_ReturnIfLiftedPermissive(int k) {  // 86f257
+static bool Sprite_LiftForEitherPlayer(int k, bool permissive) {
+  bool lifted = permissive ? Sprite_TryLift(k) : Sprite_TryLiftStrict(k);
+  if (!lifted && Coop_EnterGuest()) {
+    lifted = permissive ? Sprite_TryLift(k) : Sprite_TryLiftStrict(k);
+    Coop_LeaveGuest();
+  }
+  return lifted;
+}
+
+bool Sprite_ReturnIfLifted(int k) {
+  return Sprite_LiftForEitherPlayer(k, false);
+}
+
+bool Sprite_ReturnIfLiftedPermissive(int k) {
+  return Sprite_LiftForEitherPlayer(k, true);
+}
+
+static bool Sprite_TryLift(int k) {  // 86f257
   if (link_is_running)
     return false;
   if ((uint8)(flag_is_sprite_to_pick_up_cached - 1) != cur_object_index) {
@@ -2632,6 +2662,8 @@ bool Sprite_ReturnIfLiftedPermissive(int k) {  // 86f257
     SpriteSfx_QueueSfx2WithPan(k, 0x1d);
     sprite_unk4[k] = sprite_state[k];
     sprite_state[k] = 10;
+    if (coop_guest_active)
+      Coop_ClaimCarriedSprite(k);
     sprite_delay_main[k] = 16;
     sprite_unk3[k] = 0;
     sprite_I[k] = 0;

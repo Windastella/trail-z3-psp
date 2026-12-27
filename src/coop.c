@@ -5,6 +5,7 @@
 #include "variables.h"
 #include "assets.h"
 #include "ancilla.h"
+#include "sprite.h"
 #include "load_gfx.h"
 #include "player.h"
 #include "player_oam.h"
@@ -19,8 +20,10 @@
 // Only player-local registers are exchanged. Room state, enemies, health,
 // ammunition, acquired upgrades and story flags always belong to one world.
 typedef struct PlayerState {
-  uint8 motion[0x50], action[15], swim[0x30], dash[12], previous[4];
+  uint8 motion[0x50], action[8], action_tail[5], swim[0x30], dash[12], previous[4];
+  uint8 state_bits, picking_throw_state;
   uint8 recoil[2], sword_delay, dash_timer, grass, floor, mirror, bunny, spin;
+  uint8 ancilla_target, sprite_target, sprite_lift, lift_action;
 } PlayerState;
 
 typedef struct Loadout {
@@ -39,6 +42,9 @@ static uint16 start_room;
 static int guest_x, guest_y;
 static uint16 guest_item_tiles[4];
 static bool host_sprite_visible;
+static int guest_carried_sprite = -1;
+
+static void CancelGuestCarry(void);
 
 
 typedef struct MapScroll {
@@ -170,6 +176,7 @@ static void Viewport_AdoptActiveAsMain(void) {
 }
 
 void Coop_ResetPlayers(void) {
+  CancelGuestCarry();
   Ancilla_CancelGuestProjectiles();
   joined = swapped = have_items = moved = active = arriving = false;
   memset(guest_pad, 0, sizeof(guest_pad));
@@ -210,6 +217,9 @@ static void PlayerRegisters(PlayerState *p, bool load) {
                               else memcpy(&p->field, &(reg), sizeof(p->field)); } while (0)
   FIELD(motion, g_ram[0x20]);
   FIELD(action, g_ram[0x300]);
+  FIELD(state_bits, link_state_bits);
+  FIELD(picking_throw_state, link_picking_throw_state);
+  FIELD(action_tail, g_ram[0x30a]);
   FIELD(swim, g_ram[0x31c]);
   FIELD(dash, g_ram[0x370]);
   FIELD(previous, g_ram[0xfc2]);
@@ -221,6 +231,10 @@ static void PlayerRegisters(PlayerState *p, bool load) {
   FIELD(mirror, link_is_on_lower_level_mirror);
   FIELD(bunny, link_is_bunny_mirror);
   FIELD(spin, link_spin_attack_step_counter);
+  FIELD(ancilla_target, flag_is_ancilla_to_pick_up);
+  FIELD(sprite_target, flag_is_sprite_to_pick_up);
+  FIELD(sprite_lift, flag_is_sprite_to_pick_up_cached);
+  FIELD(lift_action, tile_action_index);
 #undef FIELD
 }
 
@@ -259,8 +273,58 @@ CoopParty Coop_Party(void) {
   return party;
 }
 
+bool Coop_GuestOwnsSprite(int k) {
+  return guest_carried_sprite == k && sprite_state[k] == 10;
+}
+
+bool Coop_GuestLiftingAncilla(int k) {
+  return joined && guest.ancilla_target == k + 1 && (guest.state_bits & 0x80);
+}
+
+void Coop_RejectGuestAncillaLift(void) {
+  guest.ancilla_target = 0;
+  guest.picking_throw_state = 2;
+}
+
+void Coop_ClaimCarriedSprite(int k) {
+  if (swapped)
+    guest_carried_sprite = k;
+  else if (guest_carried_sprite == k)
+    guest_carried_sprite = -1;
+
+  // Both players can press A on the same tick. Release the one whose
+  // pending request lost once the sprite has accepted its carrier.
+  PlayerState *other = swapped ? &host : &guest;
+  if (other->sprite_lift == k + 1) {
+    other->sprite_lift = 0;
+    other->picking_throw_state = 2;
+  }
+}
+
+void Coop_ClearGuestSpriteTarget(void) {
+  guest.sprite_target = 0;
+}
+
+static void CancelGuestCarry(void) {
+  if (guest_carried_sprite >= 0 && sprite_state[guest_carried_sprite] == 10)
+    Sprite_DropCarried(guest_carried_sprite);
+  guest_carried_sprite = -1;
+  if (guest.ancilla_target && guest.ancilla_target <= 10) {
+    int k = guest.ancilla_target - 1;
+    if ((ancilla_type[k] == 7 || ancilla_type[k] == 0x2c) && ancilla_K[k]) {
+      ancilla_K[k] = ancilla_R[k] = 0;
+      ancilla_z[k] = ancilla_z_vel[k] = 0;
+    }
+  }
+  guest.ancilla_target = 0;
+}
+
 bool Coop_EnterGuest(void) {
-  if (!active || swapped || !Playing())
+  return active && Playing() && Coop_EnterGuestCarry();
+}
+
+bool Coop_EnterGuestCarry(void) {
+  if (!joined || swapped)
     return false;
   PlayerRegisters(&host, false);
   host_items = Items();
@@ -311,14 +375,21 @@ void Coop_BeginPlayers(void) {
   // local viewport.
   Viewport_Select(kViewport_Main);
   active = moved = false;
+  if (guest_carried_sprite >= 0 && sprite_state[guest_carried_sprite] != 10) {
+    guest_carried_sprite = -1;
+    if ((guest.state_bits & 0x80) && !guest.ancilla_target)
+      guest.picking_throw_state = 2;
+  }
   if (!coop_guest_active) {
     joined = false;
     return;
   }
   if (!Playing()) {
     if (main_module_index != 14) {
-      if (joined)
+      if (joined) {
+        CancelGuestCarry();
         Ancilla_CancelGuestProjectiles();
+      }
       joined = false;
     }
     if (main_module_index <= 5)
@@ -338,7 +409,14 @@ void Coop_BeginPlayers(void) {
       memset(g_ram + 0xf0, 0, 8);
       memset(guest_pad, 0, 8);
     }
+    uint8 handler = link_player_handler_state;
+    if (handler == kPlayerState_HeavyLift)
+      link_player_handler_state = kPlayerState_Ground;
     PlayerRegisters(&guest, false);
+    link_player_handler_state = handler;
+    guest.ancilla_target = guest.sprite_target = guest.sprite_lift = 0;
+    guest.state_bits &= 0x7f;
+    guest.picking_throw_state = 0;
     // Both players begin at the primary player's viewport and then diverge.
     Viewport_Save(&s_viewports[kViewport_Guest]);
     SaveMapScroll(&guest_map_scroll);
@@ -383,8 +461,28 @@ static bool RecoverGuestOutsideViewport(void) {
   // Restore the host's location and movement state while retaining Player 2's
   // own facing and equipment.
   uint8 facing = link_direction_facing;
+  uint8 carry_state = link_state_bits & 0x80;
+  uint8 lift = link_picking_throw_state, timer = some_animation_timer;
+  uint8 steps = some_animation_timer_steps, action = tile_action_index;
+  uint8 handler = link_player_handler_state, handler_timer = player_handler_timer;
+  uint8 speed = link_speed_setting;
+  uint8 ancilla_target = flag_is_ancilla_to_pick_up;
   PlayerRegisters(&host, true);
   link_direction_facing = facing;
+  link_state_bits = (link_state_bits & 0x7f) | carry_state;
+  link_picking_throw_state = lift;
+  if (carry_state) {
+    some_animation_timer = timer;
+    some_animation_timer_steps = steps;
+    tile_action_index = action;
+    player_handler_timer = handler_timer;
+    link_player_handler_state = handler;
+    link_speed_setting = speed;
+  } else if (link_player_handler_state == kPlayerState_HeavyLift) {
+    link_player_handler_state = kPlayerState_Ground;
+  }
+  flag_is_ancilla_to_pick_up = ancilla_target;
+  flag_is_sprite_to_pick_up = flag_is_sprite_to_pick_up_cached = 0;
   return true;
 }
 
@@ -460,6 +558,7 @@ void Coop_MoveGuest(void) {
     guest_items = Items();
     Equip(host_items);
     memcpy(g_ram + 0xf0, host_pad, sizeof(host_pad));
+    CancelGuestCarry();
     Ancilla_CancelGuestProjectiles();
     swapped = joined = active = false;
     return;
@@ -620,8 +719,10 @@ void Coop_EndPlayers(void) {
   g_zenv.ppu->player2Count = 0;
   if (active && (!Playing() || Room() != start_room || main_module_index != start_module)) {
     if (main_module_index != 14) {
-      if (joined)
+      if (joined) {
+        CancelGuestCarry();
         Ancilla_CancelGuestProjectiles();
+      }
       joined = false;
     }
     active = false;
