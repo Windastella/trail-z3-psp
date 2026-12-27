@@ -15,6 +15,7 @@
 #include "src/zelda_rtl.h"
 #include "src/variables.h"
 #include "src/hud.h"
+#include "src/misc.h"
 #include "snes/ppu.h"
 #include "snes/dma.h"
 
@@ -56,6 +57,8 @@ static unsigned GuestFireFrame(void) {
 
 // Host state frame both peers dump the dungeon background for.
 enum { kDungeonDigestSeq = 150 };
+enum { kDialogueOpenSeq = 82, kDialogueCloseSeq = 120 };
+static bool guest_saw_dialogue_glyphs, guest_saw_dialogue_clear;
 // Host state frame the host starts walking out (the guest walked before it).
 enum { kHostWalkSeq = 290 };
 
@@ -209,6 +212,11 @@ ssize_t __wrap_sendto(int fd, const void *buf, size_t len, int flags,
   }
   // Lose the first room context along with its state frame.
   if (!guest && kind == kPacket_State) {
+    uint32 seq;
+    memcpy(&seq, (const uint8 *)buf + 8, sizeof(seq));
+    // Drop the frame that erases the dialogue. A later frame must clear it.
+    if (!projectile && seq == kDialogueCloseSeq + 1)
+      return (ssize_t)len;
     static bool dropped_room;
     if (!dropped_room) {
       dropped_room = true;
@@ -463,6 +471,18 @@ void __wrap_CoopRender_ApplyPos(const CoopPos *pos) {
   } else {
     __real_CoopRender_ApplyPos(pos);
   }
+  if (pos->dialogue_update != kCoopDialogue_None) {
+    assert(memcmp(g_zenv.vram + kCoop_DialogueMapAddr, pos->dialogue_map,
+                  sizeof(pos->dialogue_map)) == 0);
+    if (pos->dialogue_update == kCoopDialogue_Show) {
+      assert(memcmp(g_zenv.vram + kCoop_DialogueGlyphAddr, pos->dialogue_glyphs,
+                    sizeof(pos->dialogue_glyphs)) == 0);
+      for (int i = 0; i < kCoop_DialogueGlyphWords; i++)
+        guest_saw_dialogue_glyphs |= pos->dialogue_glyphs[i] != 0;
+    } else {
+      guest_saw_dialogue_clear = true;
+    }
+  }
 }
 
 bool __wrap_Coop_Frame(uint16 *input) {
@@ -504,6 +524,15 @@ bool __wrap_Coop_Frame(uint16 *input) {
     return RunProjectileFrame(input, done_host, done_guest);
   }
 
+  if (!guest && Coop_StateTick() == kDialogueOpenSeq) {
+    dialogue_message_index = 0x17;
+    Main_ShowTextMessage();
+  }
+  if (!guest && Coop_StateTick() == kDialogueCloseSeq) {
+    assert(main_module_index == 14 && submodule_index == 2);
+    text_render_state = 4; // Run the ordinary dialogue cleanup on the next frame.
+  }
+
   SDL_Event quit = {.type = SDL_QUIT};
   // Both peers dump the dungeon background for the same host frame: the two
   // processes run at different speeds, so key the capture on the host's state
@@ -517,6 +546,7 @@ bool __wrap_Coop_Frame(uint16 *input) {
       assert(link_num_arrows == 1);
     }
     if (guest) {
+      assert(guest_saw_dialogue_glyphs && guest_saw_dialogue_clear);
       // The guest rebuilt the room locally and draws only the two players.
       assert(CoopRender_RoomLoaded());
       assert(g_zenv.ppu->player2Count > 0);

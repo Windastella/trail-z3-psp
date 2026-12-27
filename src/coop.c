@@ -869,6 +869,8 @@ void Coop_CapturePos(CoopPos *out) {
   out->bg1v = (int16)BG1VOFS_copy;
   out->bg2h = (int16)BG2HOFS_copy;
   out->bg2v = (int16)BG2VOFS_copy;
+  out->bg3h = (int16)BG3HOFS_copy2;
+  out->bg3v = (int16)BG3VOFS_copy2;
   int left, right, bottom;
   ZeldaGetPpuSideSpace(&left, &right, &bottom);
   out->extra_left = (uint8)UintMin(left, (int)ppu->extraLeftRight);
@@ -899,6 +901,10 @@ void Coop_FillRoomCtx(CoopRoomCtx *c) {
   c->room = player_is_indoors ? dungeon_room_index : overworld_screen_index;
   c->module = main_module_index;
   c->submodule = submodule_index;
+  if (c->module == 14 && c->submodule == 2) {
+    c->module = saved_module_for_menu;
+    c->submodule = 0;
+  }
   c->floor = dung_cur_floor;
   c->palace = (uint8)cur_palace_index_x2;
   c->main_theme = main_tile_theme_index;

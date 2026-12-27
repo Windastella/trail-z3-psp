@@ -583,20 +583,13 @@ Observed in a two-PSP co-op session on the host-authoritative build
   Join snapshots omit APU RAM and DSP state. Mid-game guests start the current
   track from the beginning. One-shot effects depend on delivery of their scene
   frame.
-- **Guest has no dialogue.** Dialogue runs in module 14
-  (`Module0E_Interface`, `misc.c:151-180`) with submodule 2 = `RenderText`
-  (`messaging.c:182-192`), which is not one of the paused menus
-  (`coop.c:284-286`), so the guest keeps rendering the scene. The dialogue
-  border and VWF text tilemap reach VRAM through host NMI uploads:
-  `RenderText_Draw_Finish` (`messaging.c:2510-2521`) sets
-  `nmi_load_bg_from_vram`, and `nmi.c:239-262` copies the tilemap from
-  `g_ram+0x10000` (`messaging_buf`). The guest returns before NMI uploads
-  (`nmi.c:147-156`), and the streamed tile patches that would carry those
-  VRAM words are gated on the room module: `CaptureBackgroundPatches`
-  (`coop.c:742-783`) only mirrors `vram[0..0x2000)` for module 7 and
-  `dung_bg2` for modules 9/11, and `CoopRender_ApplyPos`
-  (`coop_render.c:400-413`) only applies patches when `p->module` is 7 or
-  9/11, so nothing produced in module 14 is applied.
+- **Guest dialogue rendering.** For standard gameplay dialogue (module 14,
+  submodule 2), the host captures the BG3 window tilemap and variable-width
+  glyph tiles after NMI. The guest displays the host's border, text reveal and
+  selection cursor over its local scene. The host handles dialogue input.
+  Changed dialogue data and the final tilemap after dismissal are resent
+  until the guest acknowledges a frame carrying them. The HUD tilemap rows
+  stay outside the dialogue update.
 - **Corrupted screen at the Master Sword pedestal scene (guest).** The scene
   (`sprite_main.c:2067-2260`) runs the palette blinding-white filter and
   palette animation (`overworld.c:2835-2869`), spawns the light fountain/beam

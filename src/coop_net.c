@@ -15,7 +15,7 @@
 enum {
   kChunk = 1024,
   kInputLoadoutSize = 4,
-  kGameMagic = 0x5a334337,
+  kGameMagic = 0x5a334338,
   kJoinGameId = 0,
   kJoinRetryMs = 40,
   kSnapshotRetryMs = 40,
@@ -63,7 +63,8 @@ static uint8 pos_payload[kCoop_MaxPayload];
 static uint32 state_seq;      // host: frames sent
 static uint32 state_tick;     // host: last sent, guest: last applied
 static uint32 guest_input_seq;
-static uint32 guest_state_ack, room_state_seq, palette_state_seq;
+static uint32 guest_state_ack, room_state_seq, palette_state_seq, dialogue_state_seq;
+static bool dialogue_open;
 static bool room_ctx_pending;
 static uint32 guest_position;
 static int16 last_sent_room = -1;
@@ -151,7 +152,7 @@ static void HostReceivePackets(void) {
 }
 
 static bool GuestApplyPacket(uint32 seq, int len) {
-  CoopPos p;
+  static CoopPos p;
   if (CoopPos_Decode(asm_payload, len, &p) != len || p.seq != seq)
     return false;
   state_tick = p.seq;
@@ -239,6 +240,26 @@ static bool HostFrame(void) {
   return true;
 }
 
+static void HostCaptureDialogue(void) {
+  bool open = host_pos.module == 14 && host_pos.submodule == 2;
+  const uint16 *map = g_zenv.vram + kCoop_DialogueMapAddr;
+  const uint16 *glyphs = g_zenv.vram + kCoop_DialogueGlyphAddr;
+  // Capture after NMI so the border, character reveal and cursor match the
+  // displayed frame. Keep the post-close tilemap pending until acknowledged.
+  if (open != dialogue_open ||
+      (open && (memcmp(host_pos.dialogue_map, map, sizeof(host_pos.dialogue_map)) ||
+                memcmp(host_pos.dialogue_glyphs, glyphs, sizeof(host_pos.dialogue_glyphs))))) {
+    memcpy(host_pos.dialogue_map, map, sizeof(host_pos.dialogue_map));
+    if (open)
+      memcpy(host_pos.dialogue_glyphs, glyphs, sizeof(host_pos.dialogue_glyphs));
+    dialogue_state_seq = state_seq;
+    dialogue_open = open;
+  }
+  host_pos.dialogue_update = kCoopDialogue_None;
+  if ((int32)(guest_state_ack - dialogue_state_seq) < 0)
+    host_pos.dialogue_update = open ? kCoopDialogue_Show : kCoopDialogue_Clear;
+}
+
 void Coop_HostSendState(void) {
   if (coop_role != kSessionRole_Host || !coop_guest_active)
     return;
@@ -251,11 +272,13 @@ void Coop_HostSendState(void) {
   host_pos.seq = ++state_seq;
   state_tick = state_seq;
   // Retry room setup until input acknowledges a frame from this room.
-  if (host_pos.room != last_sent_room || host_pos.module != last_sent_module) {
+  uint8 room_module = host_pos.module == 14 && host_pos.submodule == 2 ?
+      saved_module_for_menu : host_pos.module;
+  if (host_pos.room != last_sent_room || room_module != last_sent_module) {
     room_state_seq = state_seq;
     room_ctx_pending = true;
     last_sent_room = (int16)host_pos.room;
-    last_sent_module = host_pos.module;
+    last_sent_module = room_module;
   } else if ((int32)(guest_state_ack - room_state_seq) >= 0) {
     room_ctx_pending = false;
   }
@@ -270,6 +293,7 @@ void Coop_HostSendState(void) {
     palette_state_seq = state_seq;
   }
   host_pos.has_palette = room_ctx_pending || (int32)(guest_state_ack - palette_state_seq) < 0;
+  HostCaptureDialogue();
   int n = CoopPos_Encode(&host_pos, pos_payload, (int)sizeof(pos_payload));
   if (n <= 0)
     return;
@@ -530,6 +554,8 @@ static bool HostAcceptGuestJoin(const GamePacket *join) {
   // Force a room context on the first frame so the guest loads the room the
   // snapshot left it in.
   state_seq = state_tick = guest_state_ack = 0;
+  dialogue_state_seq = 0;
+  dialogue_open = false;
   last_sent_room = -1;
   last_sent_module = 0xff;
   return true;

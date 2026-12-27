@@ -294,9 +294,18 @@ static void LoadWorldMap(uint16 room) {
   s_world_map_loaded = true;
 }
 
+static void ApplyDialogue(const CoopPos *p) {
+  if (p->dialogue_update != kCoopDialogue_None)
+    memcpy(g_zenv.vram + kCoop_DialogueMapAddr, p->dialogue_map, sizeof(p->dialogue_map));
+  if (p->dialogue_update == kCoopDialogue_Show)
+    memcpy(g_zenv.vram + kCoop_DialogueGlyphAddr, p->dialogue_glyphs, sizeof(p->dialogue_glyphs));
+}
+
 void CoopRender_ApplyPos(const CoopPos *p) {
-  if (Coop_IsPausedMenu(p->module, p->submodule))
+  if (Coop_IsPausedMenu(p->module, p->submodule)) {
+    ApplyDialogue(p);
     return;
+  }
   Ppu *ppu = g_zenv.ppu;
   bool world_map = p->world_map_zoom != 0;
   if (!world_map && s_world_map_loaded) {
@@ -363,6 +372,10 @@ void CoopRender_ApplyPos(const CoopPos *p) {
   zelda_ppu_write(BG2HOFS, (uint8)(p->bg2h >> 8));
   zelda_ppu_write(BG2VOFS, (uint8)p->bg2v);
   zelda_ppu_write(BG2VOFS, (uint8)(p->bg2v >> 8));
+  zelda_ppu_write(BG3HOFS, (uint8)p->bg3h);
+  zelda_ppu_write(BG3HOFS, (uint8)(p->bg3h >> 8));
+  zelda_ppu_write(BG3VOFS, (uint8)p->bg3v);
+  zelda_ppu_write(BG3VOFS, (uint8)(p->bg3v >> 8));
   ppu->extraLeftCur = p->extra_left;
   ppu->extraRightCur = p->extra_right;
   ppu->extraBottomCur = p->extra_bottom;
@@ -412,6 +425,7 @@ void CoopRender_ApplyPos(const CoopPos *p) {
     item[33] = p->guest_item_tiles[3];
   }
   ApplyOtherSprites(ppu, p);
+  ApplyDialogue(p);
 }
 
 

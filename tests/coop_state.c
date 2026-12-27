@@ -151,6 +151,42 @@ int main(void) {
   busy = CoopPos_Encode(&a, buf, sizeof(buf));
   assert(busy > 0 && CoopPos_Decode(buf, busy, &b) == -1);
 
+  a.audio.bank = kCoopAudioBank_Dungeon;
+  a.bg3h = -3;
+  a.bg3v = 17;
+  a.dialogue_update = kCoopDialogue_Show;
+  // A busy scene and incompressible dialogue fit in the reassembly buffer.
+  for (int i = 0; i < kCoop_DialogueMapWords; i++)
+    a.dialogue_map[i] = i;
+  for (int i = 0; i < kCoop_DialogueGlyphWords; i++)
+    a.dialogue_glyphs[i] = i * 13;
+  int full = CoopPos_Encode(&a, buf, sizeof(buf));
+  assert(full > busy);
+  memset(&b, 0, sizeof(b));
+  assert(CoopPos_Decode(buf, full, &b) == full);
+  assert(memcmp(&a, &b, sizeof(a)) == 0);
+  assert(CoopPos_Decode(buf, full - 1, &b) == -1);
+
+  // Blank areas and repeated border tiles should compress.
+  memset(a.dialogue_map, 0, sizeof(a.dialogue_map));
+  memset(a.dialogue_glyphs, 0, sizeof(a.dialogue_glyphs));
+  a.dialogue_map[0] = 7;
+  a.dialogue_glyphs[42] = 1;
+  int compact = CoopPos_Encode(&a, buf, sizeof(buf));
+  assert(compact > busy && compact < busy + 100);
+  memset(&b, 0, sizeof(b));
+  assert(CoopPos_Decode(buf, compact, &b) == compact);
+  assert(memcmp(&a, &b, sizeof(a)) == 0);
+
+  a.dialogue_update = kCoopDialogue_Clear;
+  int clear = CoopPos_Encode(&a, buf, sizeof(buf));
+  assert(clear > busy && clear < compact);
+  memset(&b, 0, sizeof(b));
+  assert(CoopPos_Decode(buf, clear, &b) == clear);
+  assert(b.dialogue_update == kCoopDialogue_Clear);
+  assert(memcmp(a.dialogue_map, b.dialogue_map, sizeof(a.dialogue_map)) == 0);
+  assert(b.dialogue_glyphs[42] == 0);
+
   printf("ok\n");
   return 0;
 }

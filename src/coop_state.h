@@ -12,7 +12,11 @@ enum {
   kCoop_MaxRoomPatches = 48,
   kCoop_MaxTilePatches = 24,
   kCoop_MaxOamSprites = 128 - kCoop_MaxLinkSprites,     // non-player sprites per frame
-  kCoop_MaxPayload = 1792,     // large frames span multiple GamePackets
+  kCoop_DialogueMapAddr = 0x6120, // BG3 rows below the HUD
+  kCoop_DialogueMapWords = 0x6400 - kCoop_DialogueMapAddr,
+  kCoop_DialogueGlyphAddr = 0x7c00,
+  kCoop_DialogueGlyphWords = 0x3f0,
+  kCoop_MaxPayload = 6144,     // scene and optional dialogue span multiple GamePackets
 };
 
 // The two Link sprites as the host computed them: OAM entries plus the
@@ -69,6 +73,12 @@ typedef struct CoopAudioState {
   uint8 sfx1, sfx2;
 } CoopAudioState;
 
+typedef enum CoopDialogueUpdate {
+  kCoopDialogue_None,
+  kCoopDialogue_Show,
+  kCoopDialogue_Clear,
+} CoopDialogueUpdate;
+
 // Per-frame position/config stream (about 200 B).
 typedef struct CoopPos {
   uint32 seq;
@@ -95,7 +105,7 @@ typedef struct CoopPos {
   uint16 world_map_x, world_map_y; // Mode 7 center
   uint8 anim_pack;                // host-selected overworld graphics pack
   uint8 anim_phase;               // animated background tile phase (0..2)
-  int16 bg1h, bg1v, bg2h, bg2v;   // BG1/BG2 scroll
+  int16 bg1h, bg1v, bg2h, bg2v, bg3h, bg3v;
   uint8 extra_left, extra_right, extra_bottom;
   // Entities: the two players, plus every other visible sprite the host draws
   // (enemies, ancilla, effects). They are drawn after the player sprites.
@@ -119,6 +129,9 @@ typedef struct CoopPos {
   // Set when the room at `room` has not been sent before.
   uint8 has_room_ctx;
   CoopRoomCtx room_ctx;
+  uint8 dialogue_update;
+  uint16 dialogue_map[kCoop_DialogueMapWords];
+  uint16 dialogue_glyphs[kCoop_DialogueGlyphWords];
 } CoopPos;
 
 // Wire codec. Returns bytes written/consumed, or -1 if `cap` is too small /

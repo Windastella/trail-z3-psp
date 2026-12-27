@@ -41,6 +41,54 @@ static bool RBytes(Rd *r, void *dst, size_t n) {
   return true;
 }
 
+// Repeated words compress empty glyphs and the flat areas of the BG3 map.
+static int WordRun(const uint16 *words, int count) {
+  int n = 1;
+  while (n < count && n < 128 && words[n] == words[0])
+    n++;
+  return n;
+}
+
+static void WriteDialogueWords(Wr *w, const uint16 *words, int count) {
+  while (count) {
+    int n = WordRun(words, count);
+    if (n >= 3) {
+      W8(w, 0x80 | (n - 1));
+      W16(w, *words);
+    } else {
+      while (n < count && n < 128 && WordRun(words + n, count - n) < 3)
+        n++;
+      W8(w, n - 1);
+      WBytes(w, words, n * sizeof(*words));
+    }
+    words += n;
+    count -= n;
+  }
+}
+
+static bool ReadDialogueWords(Rd *r, uint16 *words, int count) {
+  while (count) {
+    uint8 token;
+    if (!R8(r, &token))
+      return false;
+    int n = (token & 0x7f) + 1;
+    if (n > count)
+      return false;
+    if (token & 0x80) {
+      uint16 value;
+      if (!R16(r, &value))
+        return false;
+      for (int i = 0; i < n; i++)
+        words[i] = value;
+    } else if (!RBytes(r, words, n * sizeof(*words))) {
+      return false;
+    }
+    words += n;
+    count -= n;
+  }
+  return true;
+}
+
 static void WriteLinkPose(Wr *w, const CoopLinkPose *p) {
   W16(w, p->world_x);
   W16(w, p->world_y);
@@ -178,6 +226,8 @@ int CoopPos_Encode(const CoopPos *in, uint8 *out, int cap) {
   W16(&w, (uint16)in->bg1v);
   W16(&w, (uint16)in->bg2h);
   W16(&w, (uint16)in->bg2v);
+  W16(&w, (uint16)in->bg3h);
+  W16(&w, (uint16)in->bg3v);
   W8(&w, in->extra_left);
   W8(&w, in->extra_right);
   W8(&w, in->extra_bottom);
@@ -219,6 +269,11 @@ int CoopPos_Encode(const CoopPos *in, uint8 *out, int cap) {
   W8(&w, in->has_room_ctx);
   if (in->has_room_ctx)
     WriteRoomCtx(&w, &in->room_ctx);
+  W8(&w, in->dialogue_update);
+  if (in->dialogue_update != kCoopDialogue_None)
+    WriteDialogueWords(&w, in->dialogue_map, kCoop_DialogueMapWords);
+  if (in->dialogue_update == kCoopDialogue_Show)
+    WriteDialogueWords(&w, in->dialogue_glyphs, kCoop_DialogueGlyphWords);
   return w.overflow ? -1 : (int)(w.p - out);
 }
 
@@ -268,6 +323,10 @@ int CoopPos_Decode(const uint8 *in, int len, CoopPos *out) {
   ok &= R16(&r, &t16); out->bg1v = (int16)t16;
   ok &= R16(&r, &t16); out->bg2h = (int16)t16;
   ok &= R16(&r, &t16); out->bg2v = (int16)t16;
+  ok &= R16(&r, &t16);
+  out->bg3h = (int16)t16;
+  ok &= R16(&r, &t16);
+  out->bg3v = (int16)t16;
   ok &= R8(&r, &out->extra_left);
   ok &= R8(&r, &out->extra_right);
   ok &= R8(&r, &out->extra_bottom);
@@ -315,6 +374,14 @@ int CoopPos_Decode(const uint8 *in, int len, CoopPos *out) {
   if (!ok)
     return -1;
   if (out->has_room_ctx && !ReadRoomCtx(&r, &out->room_ctx))
+    return -1;
+  if (!R8(&r, &out->dialogue_update) || out->dialogue_update > kCoopDialogue_Clear)
+    return -1;
+  if (out->dialogue_update != kCoopDialogue_None &&
+      !ReadDialogueWords(&r, out->dialogue_map, kCoop_DialogueMapWords))
+    return -1;
+  if (out->dialogue_update == kCoopDialogue_Show &&
+      !ReadDialogueWords(&r, out->dialogue_glyphs, kCoop_DialogueGlyphWords))
     return -1;
   return (int)(r.p - in);
 }
