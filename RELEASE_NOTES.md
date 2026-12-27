@@ -1,3 +1,42 @@
+# **TRAIL 0.6.3 Beta**
+
+This patch builds on TRAIL 0.6.2 Beta and fixes co-op issues found during guest playtesting.
+
+## **Changes**
+
+- **Guest audio.** The guest plays music, ambience, and sound effects from local game assets using cues from the host. A guest joining mid-game starts the current track from the beginning.
+- **Co-op dialogue.** The guest sees dialogue boxes, text reveal, and selection cursors. The host advances dialogue and confirms choices.
+- **Master Sword pedestal.** The guest loads the correct background and sprite graphics for the pendant sequence, sword pickup, and flash.
+- **Game Over.** The guest sees the closing iris, Game Over lettering, and Continue menu. The host chooses how to continue.
+- **Lifting and throwing.** The player who lifts an object keeps control of it and can throw it. This fixes the guest getting stuck in the carry animation while the host takes the object.
+- **Widescreen movement.** Player 2 can move across the full visible PSP viewport, including the widescreen edges.
+- **Save & Quit.** The guest sees the confirmation dialog and returns to the launcher when the host confirms. The host saves and returns to the title screen.
+
+## **Known issues**
+
+- A few frames can differ between host and guest while entering the Master Sword area.
+- The PSP build and desktop two-peer tests passed. These fixes are still unverified on physical PSPs.
+
+## **Installation**
+
+TRAIL requires a PSP running custom firmware (tested on ARK-5). PPSSPP runs without custom firmware.
+
+1. Extract `TRAIL-v0.6.3.zip` to your Memory Stick.
+2. Make sure the executable is at `ms0:/PSP/GAME/TRAIL/EBOOT.PBP`.
+3. If this is a fresh installation, supply your own supported US ROM and follow [INSTALL.txt](INSTALL.txt) to prepare the game assets. The desktop converter is in `PSP/GAME/TRAIL/tools/`.
+
+### **Upgrading from an earlier version**
+
+If you install into a fresh `TRAIL` folder, copy over your existing `saves/` folder and customised `zelda3.ini`. You can reuse your existing `zelda3_assets.dat`.
+
+**Install 0.6.3 on both devices for co-op. The network protocol changed in this release.**
+
+## **Credits**
+
+See the credits in the 0.6.0 release below.
+
+---
+
 # **TRAIL 0.6.2 Beta**
 
 This patch builds on TRAIL 0.6.0 Beta and focuses primarily on improving co-op. The multiplayer system has been rebuilt around a host-authoritative model, while single-player remains unchanged.
@@ -20,16 +59,12 @@ TRAIL is still in beta, and the known issues listed in the 0.6.0 release still a
 
 \- **Development and testing improvements.** Added `npm run start:psp:coop` (`tools/launch_ppsspp_coop.sh`) to launch two PPSSPP instances for co-op testing. The Linux co-op test harness has also been updated to cover the new guest implementation, projectile ownership and menu behaviour.
 
-\- **Co-op dialogue.** The guest sees gameplay dialogue as it appears on the host, including the text reveal and selection cursor. The host advances dialogue and confirms choices.
-
-\- **Master Sword pedestal.** The guest loads the special area's background and sprite graphics. Desktop co-op checks covered the pendant sequence, sword receipt and flash.
-
-\- **Game Over in co-op.** The guest displays the iris transition, title lettering, and continue menu. The host chooses how to continue.
-
 ## **Known issues**
 
 - Co-op guest playtest (2026-12-27):
   - The guest has no music or sound effects.
+  - Dialogue boxes and message text are not displayed on the guest.
+  - The Master Sword pedestal scene shows a corrupted screen on the guest.
 
 ## **Installation**
 
