@@ -6,8 +6,6 @@ extern SessionRole coop_role;
 extern bool coop_music_playing;
 extern bool coop_guest_active;
 extern uint16 coop_guest_input;
-// Audio commands the host NMI consumed this frame, mirrored to the guest.
-extern uint8 coop_audio_music, coop_audio_ambient, coop_audio_sfx1, coop_audio_sfx2;
 
 typedef struct CoopParty {
   uint16 x, y, guest_x, guest_y, room;

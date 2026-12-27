@@ -100,13 +100,13 @@ and sends enemy poses as sprite entries.
 - End the guest session on a state timeout. The host continues solo and
   reopens the slot.
 
-### 3.4 Join / mid-game snapshot (unchanged)
+### 3.4 Join / mid-game snapshot
 
 Keep the existing join handshake and chunked snapshot transfer:
 `GuestJoinAndReceiveSnapshot()` / `HostSendSnapshot()` (`src/coop_net.c:178-360`)
-and `ZeldaSaveSnapshot` / `ZeldaLoadSnapshot` (`src/zelda_rtl.c:933-956`). This
-remains the initial sync. After join, steady state uses the delta streams above
-instead of a full 200 KB snapshot.
+and `ZeldaSaveSnapshot` / `ZeldaLoadSnapshot`. The snapshot carries world and
+render state. The guest initializes its own audio engine and selects its song
+bank from the first accepted scene frame.
 
 ## 4. Guest rendering proposal
 
@@ -149,7 +149,7 @@ CoopLinkPose host, guest              // world position, action, OAM and graphic
 u8  windows[7], tmw, tsw               // window selectors, bounds and masks
 u8  host_oam_base                     // host Link's OAM slot
 u8  oam_count; (slot, x, y, chr, attr, ext)[116]  // other visible sprites
-u8  music, sfx_ambient, sfx1, sfx2    // audio commands the host NMI consumed
+CoopAudioState audio                  // bank, music, ambience and effect cues
 u8  tile_patch_count; (u16 addr, u16 value)[24]  // dynamic background patches
 u8  has_palette; u16 palette[256]      // on change and with room context
 u8  has_room_ctx; CoopRoomCtx room_ctx // retried until acknowledged
@@ -214,7 +214,7 @@ rocks, event overlays, the dungeon-exit tile).
 - **Guest player**: the private `ppu->player2Oam/player2Tiles/player2Sizes`
   buffers (both Links share the same OAM charnums).
 - The guest frame loop is unchanged from Phase 1: no `Module_MainRouting`, no
-  NMI uploads/register writes, only the audio NMI.
+  NMI uploads/register writes. The receive path queues local audio cues.
 
 ### 4.4 Validation (`tests/coop.c` / `tests/coop.sh`)
 
@@ -334,8 +334,8 @@ host's `Coop_Frame` is non-blocking: it drains the guest's `kPacket_Input` /
 
 ```
 Coop_Frame();             // send input, block for state, Coop_ApplyWorldState()
-// ZeldaRunFrame: no Module_MainRouting, no NMI uploads/register writes; only
-// the audio part of Interrupt_NMI runs (streamed music/SFX commands).
+// Coop_Frame queues audio cues for local playback as it applies host frames.
+// ZeldaRunFrame skips guest simulation and NMI updates.
 ```
 
 `NMI_PrepareSprites()` is not run on the guest; the streamed `ppu->oam` is
@@ -430,8 +430,8 @@ clamping and out-of-bounds recovery (§5).
   - **Done:** `Coop_IsRenderOnlyGuest()` gates the guest frame loop
     (`ZeldaRunFrameInternal` / `ZeldaRunFrame`, `Interrupt_NMI`,
     `ZeldaDrawPpuFrameWithCallback`): the guest runs no simulation, no NMI
-    uploads and no register writes, only the audio NMI with the host's streamed
-    music/SFX commands, then renders the applied state. The lockstep exchange is
+    uploads and no register writes. It queues local audio from accepted host
+    frames, then renders the applied state. The lockstep exchange is
     gone: `kPacket_Input` upstream (input + sequence, resent while waiting),
     `kPacket_State` downstream (chunked payload, one per host frame),
     `kPacket_Resync` for a rebuild from zero. The host streams after its NMI, so
@@ -573,22 +573,16 @@ clamping and out-of-bounds recovery (§5).
 ### Guest playtest findings (2026-12-27)
 
 Observed in a two-PSP co-op session on the host-authoritative build
-(TRAIL 0.6.2). Recorded with the code paths that look relevant; none of these
-are fixed yet.
+(TRAIL 0.6.2).
 
-- **Guest has no music or sound effects.** The guest only replays the audio
-  commands streamed in the state frame: `coop_render.c:297-307` latches
-  `CoopPos.music/sfx_*` into `music_control`/`sound_effect_*` and
-  `nmi.c:110-145` plays them. Song-bank uploads (`LoadSongBank`,
-  `audio.c:560`, reached through `Sound_LoadIntroSongBank` and the per-area
-  `Load*Songs` helpers) are host-only: the guest returns out of
-  `ZeldaRunFrameInternal` (`zelda_rtl.c:338-347`) before
-  `ZeldaInitializationCode` (`zelda_rtl.c:267-275`) and never runs gameplay
-  code, so a bank switch on the host is not replayed on the guest. The join
-  snapshot carries APU RAM/DSP, so audio should at least work after joining —
-  check that the streamed bytes reach `Interrupt_NMI_AudioParts_Locked` and
-  that `ZeldaPushApuState`/`ZeldaRenderAudio` actually feed the PSP audio
-  device on the guest.
+- **Guest had no music or sound effects.** Scene frames now include the host's
+  current song bank, track, music mode and ambience, plus per-frame effect
+  cues. The guest loads its local bank before playback and uses the host's area
+  and entrance for local MSU track selection. Each accepted frame queues its
+  effects in order, even when the guest processes several frames together.
+  Join snapshots omit APU RAM and DSP state. Mid-game guests start the current
+  track from the beginning. One-shot effects depend on delivery of their scene
+  frame.
 - **Guest has no dialogue.** Dialogue runs in module 14
   (`Module0E_Interface`, `misc.c:151-180`) with submodule 2 = `RenderText`
   (`messaging.c:182-192`), which is not one of the paused menus

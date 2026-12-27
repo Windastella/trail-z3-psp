@@ -136,6 +136,8 @@ static float kVolumeTransitionStepFloat[4];
 static float kVolumeTransitionTargetFloat[4];
 
 static SDL_atomic_t g_music_playing_snapshot;
+static CoopAudioState g_host_audio, g_guest_audio;
+static bool g_guest_audio_ready;
 
 static void PublishMusicPlaying_Locked(void) {
   SDL_AtomicSet(&g_music_playing_snapshot, ZeldaIsMusicPlaying());
@@ -523,6 +525,18 @@ void ZeldaRestoreMusicAfterLoad_Locked(bool is_reset) {
       zelda_apu_write(APUI00, 0xf0);  // pause spc player
   }
   ZeldaResetApuQueue();
+  // Save files already record the game flags used to select the song bank.
+  g_host_audio.bank = !is_reset && main_module_index >= 25 ? kCoopAudioBank_Ending :
+      flag_which_music_type ? kCoopAudioBank_Dungeon : kCoopAudioBank_Overworld;
+  g_host_audio.bank_revision++;
+  g_host_audio.track = !is_reset && music_unk1 < 0xf0 ? music_unk1 : 0;
+  g_host_audio.music_revision++;
+  g_host_audio.music_mode = !is_reset && last_music_control >= 0xf0 &&
+      last_music_control <= 0xf3 ? last_music_control : 0;
+  g_host_audio.ambient = sound_effect_ambient_last;
+  g_host_audio.ambient_revision++;
+  g_host_audio.area = BYTE(overworld_area_index);
+  g_host_audio.entrance = which_entrance;
   PublishMusicPlaying_Locked();
 }
 
@@ -560,6 +574,95 @@ void ZeldaEnableMsu(uint8 enable) {
 void LoadSongBank(const uint8 *p) {  // 808888
   ZeldaApuLock();
   SpcPlayer_Upload(g_zenv.player, p);
+  g_host_audio.bank = p == kSoundBank_indoor ? kCoopAudioBank_Dungeon :
+      p == kSoundBank_ending ? kCoopAudioBank_Ending : kCoopAudioBank_Overworld;
+  g_host_audio.bank_revision++;
+  g_host_audio.track = 0;
+  g_host_audio.music_mode = 0;
+  g_host_audio.ambient = 0;
   PublishMusicPlaying_Locked();
+  ZeldaApuUnlock();
+}
+
+void ZeldaRecordCoopAudio(uint8 music, uint8 ambient, uint8 sfx1, uint8 sfx2) {
+  if (music && music < 0xf0) {
+    g_host_audio.track = music;
+    g_host_audio.music_mode = 0;
+    g_host_audio.music_revision++;
+    g_host_audio.area = BYTE(overworld_area_index);
+    g_host_audio.entrance = which_entrance;
+  } else if (music >= 0xf0 && music <= 0xf3) {
+    g_host_audio.music_mode = music;
+  }
+  if (ambient) {
+    g_host_audio.ambient = ambient;
+    g_host_audio.ambient_revision++;
+  }
+  g_host_audio.sfx1 = sfx1;
+  g_host_audio.sfx2 = sfx2;
+}
+
+void ZeldaCaptureCoopAudio(CoopAudioState *out) {
+  *out = g_host_audio;
+}
+
+void ZeldaResetCoopGuestAudio(void) {
+  ZeldaApuLock();
+  MsuPlayer_CloseFile(&g_msu_player);
+  g_msu_player.state = kMsuState_Idle;
+  memset(g_zenv.player->ram, 0, sizeof(g_zenv.player->ram));
+  SpcPlayer_Initialize(g_zenv.player);
+  ZeldaResetApuQueue();
+  memset(&g_apu_write, 0, sizeof(g_apu_write));
+  g_guest_audio_ready = false;
+  PublishMusicPlaying_Locked();
+  ZeldaApuUnlock();
+}
+
+void ZeldaPlayCoopAudio(const CoopAudioState *state) {
+  ZeldaApuLock();
+  bool bank_changed = !g_guest_audio_ready ||
+      state->bank_revision != g_guest_audio.bank_revision;
+  if (bank_changed) {
+    // The base bank supplies the shared instruments and effects.
+    SpcPlayer_Upload(g_zenv.player, kSoundBank_intro);
+    if (state->bank == kCoopAudioBank_Dungeon)
+      SpcPlayer_Upload(g_zenv.player, kSoundBank_indoor);
+    else if (state->bank == kCoopAudioBank_Ending)
+      SpcPlayer_Upload(g_zenv.player, kSoundBank_ending);
+    // Allow the new bank to receive a cue with the same ID as the old bank.
+    memset(g_zenv.player->last_value_from_snes, 0, sizeof(g_zenv.player->last_value_from_snes));
+    memset(g_zenv.player->new_value_from_snes, 0, sizeof(g_zenv.player->new_value_from_snes));
+    ZeldaResetApuQueue();
+    memset(&g_apu_write, 0, sizeof(g_apu_write));
+  }
+
+  bool track_changed = bank_changed ||
+      state->music_revision != g_guest_audio.music_revision;
+  if (track_changed && state->track) {
+    // MSU Deluxe resolves the cue using the environment where it was issued.
+    uint16 saved_area = overworld_area_index;
+    uint8 saved_entrance = which_entrance;
+    overworld_area_index = state->area;
+    which_entrance = state->entrance;
+    ZeldaPlayMsuAudioTrack(state->track);
+    overworld_area_index = saved_area;
+    which_entrance = saved_entrance;
+    if (state->music_mode)
+      ZeldaPushApuState();  // Let the track start before applying its mode.
+  } else if (bank_changed) {
+    MsuPlayer_CloseFile(&g_msu_player);
+    g_msu_player.state = kMsuState_Idle;
+  }
+  if (state->music_mode && (track_changed || state->music_mode != g_guest_audio.music_mode))
+    ZeldaPlayMsuAudioTrack(state->music_mode);
+
+  zelda_apu_write(APUI01, bank_changed || state->ambient_revision != g_guest_audio.ambient_revision ?
+                  state->ambient : 0);
+  zelda_apu_write(APUI02, state->sfx1);
+  zelda_apu_write(APUI03, state->sfx2);
+  ZeldaPushApuState();
+  g_guest_audio = *state;
+  g_guest_audio_ready = true;
   ZeldaApuUnlock();
 }

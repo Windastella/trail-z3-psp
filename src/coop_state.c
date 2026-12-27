@@ -196,10 +196,17 @@ int CoopPos_Encode(const CoopPos *in, uint8 *out, int cap) {
       W8(&w, in->oam_ext[i]);
     }
   }
-  W8(&w, in->music);
-  W8(&w, in->sfx_ambient);
-  W8(&w, in->sfx1);
-  W8(&w, in->sfx2);
+  W16(&w, in->audio.bank_revision);
+  W16(&w, in->audio.music_revision);
+  W16(&w, in->audio.ambient_revision);
+  W8(&w, in->audio.bank);
+  W8(&w, in->audio.track);
+  W8(&w, in->audio.music_mode);
+  W8(&w, in->audio.ambient);
+  W8(&w, in->audio.area);
+  W8(&w, in->audio.entrance);
+  W8(&w, in->audio.sfx1);
+  W8(&w, in->audio.sfx2);
   uint8 np = in->tile_patch_count > kCoop_MaxTilePatches ? kCoop_MaxTilePatches : in->tile_patch_count;
   W8(&w, np);
   for (int i = 0; i < np; i++) {
@@ -278,10 +285,21 @@ int CoopPos_Decode(const uint8 *in, int len, CoopPos *out) {
     ok &= R8(&r, &out->oam_attr[i]);
     ok &= R8(&r, &out->oam_ext[i]);
   }
-  ok &= R8(&r, &out->music);
-  ok &= R8(&r, &out->sfx_ambient);
-  ok &= R8(&r, &out->sfx1);
-  ok &= R8(&r, &out->sfx2);
+  ok &= R16(&r, &out->audio.bank_revision);
+  ok &= R16(&r, &out->audio.music_revision);
+  ok &= R16(&r, &out->audio.ambient_revision);
+  ok &= R8(&r, &out->audio.bank);
+  ok &= R8(&r, &out->audio.track);
+  ok &= R8(&r, &out->audio.music_mode);
+  ok &= R8(&r, &out->audio.ambient);
+  ok &= R8(&r, &out->audio.area);
+  ok &= R8(&r, &out->audio.entrance);
+  ok &= R8(&r, &out->audio.sfx1);
+  ok &= R8(&r, &out->audio.sfx2);
+  if (out->audio.bank >= kCoopAudioBank_Count ||
+      out->audio.track >= 0xf0 ||
+      (out->audio.music_mode && (out->audio.music_mode < 0xf0 || out->audio.music_mode > 0xf3)))
+    return -1;
   ok &= R8(&r, &out->tile_patch_count);
   if (out->tile_patch_count > kCoop_MaxTilePatches)
     return -1;

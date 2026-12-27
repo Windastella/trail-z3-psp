@@ -336,13 +336,8 @@ static void ZeldaRunPolyLoop() {
 }
 
 void ZeldaRunFrameInternal(uint16 input, int run_what) {
-  if (Coop_IsRenderOnlyGuest()) {
-    // Host-authoritative co-op: the guest renders the streamed PPU state and
-    // only replays the host's audio commands. Interrupt_NMI returns right
-    // after the audio part for this role (no uploads, no register writes).
-    Interrupt_NMI(input);
+  if (Coop_IsRenderOnlyGuest())
     return;
-  }
   if (animated_tile_data_src == 0)
     ZeldaInitializationCode();
 
@@ -423,13 +418,17 @@ void loadFunc(void *ctx, void *data, size_t data_size) {
   st->p += data_size;
 }
 
-static void InternalSaveLoad(SaveLoadFunc *func, void *ctx) {
+static void SaveLoadApu(SaveLoadFunc *func, void *ctx) {
   uint8 junk[58] = { 0 };
   func(ctx, junk, 27);
   func(ctx, g_zenv.player->ram, 0x10000);  // apu ram
   func(ctx, junk, 40); // junk
   dsp_saveload(g_zenv.player->dsp, func, ctx); // 3024 bytes of dsp
   func(ctx, junk, 15); // spc junk
+}
+
+static void SaveLoadWorld(SaveLoadFunc *func, void *ctx) {
+  uint8 junk[58] = { 0 };
   dma_saveload(g_zenv.dma, func, ctx); // 192 bytes of dma state
   ppu_saveload(g_zenv.ppu, func, ctx); // 66619 + 512 + 174
   func(ctx, g_zenv.sram, 0x2000);  // 8192 bytes of sram
@@ -455,7 +454,8 @@ void ZeldaReset(bool preserve_sram) {
 static void LoadSnesState(SaveLoadFunc *func, void *ctx) {
   // Do the actual loading
   ZeldaApuLock();
-  InternalSaveLoad(func, ctx);
+  SaveLoadApu(func, ctx);
+  SaveLoadWorld(func, ctx);
   memcpy(g_zenv.ram + 0x1DBA0, g_zenv.ram + 0x1b00, 224 * 2); // hdma table was moved
 
   ZeldaRestoreMusicAfterLoad_Locked(false);
@@ -467,7 +467,8 @@ static void SaveSnesState(SaveLoadFunc *func, void *ctx) {
   memcpy(g_zenv.ram + 0x1b00, g_zenv.ram + 0x1DBA0, 224 * 2); // hdma table was moved
   ZeldaApuLock();
   ZeldaSaveMusicStateToRam_Locked();
-  InternalSaveLoad(func, ctx);
+  SaveLoadApu(func, ctx);
+  SaveLoadWorld(func, ctx);
   ZeldaApuUnlock();
 }
 
@@ -751,8 +752,6 @@ bool ZeldaRunFrame(int inputs) {
     // No simulation and no replay recording on the guest; the streamed render
     // state was applied by Coop_Frame() before this call.
     frame_ctr_dbg++;
-    ZeldaRunFrameInternal(inputs, 1);
-    ZeldaPushApuState();
     return false;
   }
 
@@ -975,18 +974,24 @@ void ZeldaWriteSram() {
 
 enum {
   kSnapshotMagic = 0x5a33534e,
-  kSnapshotVersion = 1,
+  kSnapshotVersion = 2,
 };
 
 typedef struct SnapshotHeader {
   uint32 magic, version, features, state_size;
 } SnapshotHeader;
 
+static void CountSnapshotBytes(void *ctx, void *data, size_t size) {
+  (void)data;
+  *(size_t *)ctx += size;
+}
+
 void ZeldaSaveSnapshot(ByteArray *out) {
   out->size = 0;
   SnapshotHeader hdr = { kSnapshotMagic, kSnapshotVersion, g_wanted_zelda_features, 0 };
   ByteArray_AppendData(out, (const uint8 *)&hdr, sizeof(hdr));
-  SaveSnesState(&saveFunc, out);
+  memcpy(g_zenv.ram + 0x1b00, g_zenv.ram + 0x1DBA0, 224 * 2);
+  SaveLoadWorld(&saveFunc, out);
   hdr.state_size = (uint32)(out->size - sizeof(hdr));
   memcpy(out->data, &hdr, sizeof(hdr));
 }
@@ -1000,7 +1005,12 @@ bool ZeldaLoadSnapshot(const uint8 *data, size_t size) {
       hdr.state_size != size - sizeof(hdr))
     return false;
   LoadFuncState state = { (uint8 *)data + sizeof(hdr), (uint8 *)data + size };
-  LoadSnesState(&loadFunc, &state);
+  size_t expected_size = 0;
+  SaveLoadWorld(&CountSnapshotBytes, &expected_size);
+  if (hdr.state_size != expected_size)
+    return false;
+  SaveLoadWorld(&loadFunc, &state);
+  memcpy(g_zenv.ram + 0x1DBA0, g_zenv.ram + 0x1b00, 224 * 2);
   if (state.p != state.pend)
     return false;
   g_wanted_zelda_features = hdr.features;

@@ -295,16 +295,6 @@ static void LoadWorldMap(uint16 room) {
 }
 
 void CoopRender_ApplyPos(const CoopPos *p) {
-  // Keep consuming audio and network frames while retaining the last gameplay
-  // view on the guest during the host's original inventory or map.
-  if (p->music)
-    music_control = p->music;
-  if (p->sfx_ambient)
-    sound_effect_ambient = p->sfx_ambient;
-  if (p->sfx1)
-    sound_effect_1 = p->sfx1;
-  if (p->sfx2)
-    sound_effect_2 = p->sfx2;
   if (Coop_IsPausedMenu(p->module, p->submodule))
     return;
   Ppu *ppu = g_zenv.ppu;

@@ -71,16 +71,17 @@ int main(void) {
   a.extra_bottom = 7;
   FillLinkPose(&a.host, kCoop_MaxLinkSprites, 0);
   FillLinkPose(&a.guest, 4, 5);
-  a.music = 0x1a;
-  a.sfx_ambient = 1;
-  a.sfx1 = 2;
-  a.sfx2 = 3;
+  a.audio = (CoopAudioState){
+    .bank_revision = 762, .music_revision = 513, .ambient_revision = 2049,
+    .bank = kCoopAudioBank_Dungeon, .track = 0x1a, .music_mode = 0xf2,
+    .ambient = 1, .area = 2, .entrance = 3, .sfx1 = 4, .sfx2 = 5,
+  };
   a.tile_patch_count = 0;
 
   // Without a room context or patches: the per-frame packet must stay small.
   a.has_room_ctx = 0;
   int n = CoopPos_Encode(&a, buf, (int)sizeof(buf));
-  assert(n > 0 && n < 250);  // ~190 B vs 708 B for the old render-state frame
+  assert(n > 0 && n < 272);
   memset(&b, 0, sizeof(b));
   assert(CoopPos_Decode(buf, n, &b) == n);
   assert(memcmp(&a, &b, sizeof(a)) == 0);
@@ -145,6 +146,10 @@ int main(void) {
   memset(&b, 0, sizeof(b));
   assert(CoopPos_Decode(buf, busy, &b) == busy);
   assert(memcmp(&a, &b, sizeof(a)) == 0);
+
+  a.audio.bank = kCoopAudioBank_Count;
+  busy = CoopPos_Encode(&a, buf, sizeof(buf));
+  assert(busy > 0 && CoopPos_Decode(buf, busy, &b) == -1);
 
   printf("ok\n");
   return 0;

@@ -1,4 +1,5 @@
 #include "coop.h"
+#include "audio.h"
 #include "coop_menu.h"
 #include "zelda_rtl.h"
 #include "variables.h"
@@ -39,7 +40,6 @@ static int guest_x, guest_y;
 static uint16 guest_item_tiles[4];
 static bool host_sprite_visible;
 
-uint8 coop_audio_music, coop_audio_ambient, coop_audio_sfx1, coop_audio_sfx2;
 
 typedef struct MapScroll {
   uint16 source, column, row, transition, area;
@@ -888,10 +888,7 @@ void Coop_CapturePos(CoopPos *out) {
   CaptureHostPose(&out->host);
   CaptureGuestPose(&out->guest);
   CaptureOtherSprites(out);
-  out->music = coop_audio_music;
-  out->sfx_ambient = coop_audio_ambient;
-  out->sfx1 = coop_audio_sfx1;
-  out->sfx2 = coop_audio_sfx2;
+  ZeldaCaptureCoopAudio(&out->audio);
   CaptureBackgroundPatches(out);
   out->has_room_ctx = 0;
 }

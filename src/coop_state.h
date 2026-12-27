@@ -55,6 +55,20 @@ typedef struct CoopRoomCtx {
   uint16 patch_value[kCoop_MaxRoomPatches];
 } CoopRoomCtx;
 
+typedef enum CoopAudioBank {
+  kCoopAudioBank_Overworld,
+  kCoopAudioBank_Dungeon,
+  kCoopAudioBank_Ending,
+  kCoopAudioBank_Count,
+} CoopAudioBank;
+
+typedef struct CoopAudioState {
+  uint16 bank_revision, music_revision, ambient_revision;
+  uint8 bank, track, music_mode, ambient;
+  uint8 area, entrance;  // local MSU track selection
+  uint8 sfx1, sfx2;
+} CoopAudioState;
+
 // Per-frame position/config stream (about 200 B).
 typedef struct CoopPos {
   uint32 seq;
@@ -94,8 +108,7 @@ typedef struct CoopPos {
   uint8 oam_chr[kCoop_MaxOamSprites];
   uint8 oam_attr[kCoop_MaxOamSprites];
   uint8 oam_ext[kCoop_MaxOamSprites];   // bit0 = x high bit, bit1 = size
-  // Audio commands the host NMI consumed this frame.
-  uint8 music, sfx_ambient, sfx1, sfx2;
+  CoopAudioState audio;
   // Dynamic background patches: words of the room's loaded background that
   // differ from what the guest built when the room changed (dungeon BG tilemaps
   // / overworld map16: doors, torches, water, blocks, event overlays). Sent

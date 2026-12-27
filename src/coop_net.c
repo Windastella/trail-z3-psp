@@ -15,7 +15,7 @@
 enum {
   kChunk = 1024,
   kInputLoadoutSize = 4,
-  kGameMagic = 0x5a334336,
+  kGameMagic = 0x5a334337,
   kJoinGameId = 0,
   kJoinRetryMs = 40,
   kSnapshotRetryMs = 40,
@@ -156,6 +156,7 @@ static bool GuestApplyPacket(uint32 seq, int len) {
     return false;
   state_tick = p.seq;
   guest_position = p.guest.world_x | ((uint32)p.guest.world_y << 16);
+  ZeldaPlayCoopAudio(&p.audio);
   CoopRender_ApplyPos(&p);
   CoopMenu_ReceiveScene(&p);
   return true;
@@ -558,6 +559,7 @@ static void PollPspHostSession(void) {
 // join time, which is the baseline the host's deltas are relative to.
 static void GuestInitState(void) {
   CoopRender_ResetRoom();
+  ZeldaResetCoopGuestAudio();
   guest_position = 0;
   state_seq = 0;
   state_tick = 0;
