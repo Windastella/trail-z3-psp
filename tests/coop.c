@@ -21,6 +21,7 @@
 static bool guest;
 static unsigned sends;
 static unsigned bow_shots[2];
+static bool arrows_overlap;
 
 typedef struct ProjectileTest {
   const char *name;
@@ -37,12 +38,12 @@ static const ProjectileTest kProjectileTests[] = {
   { "sword-beam", 0, 12, 1 },
 };
 
-enum { kHostFire = 8, kGuestFire = 170, kProjectileEnd = 210 };
+enum { kHostFire = 8, kGuestFire = 170, kProjectileEnd = 260 };
 static const ProjectileTest *projectile;
 static unsigned launches[2], projectile_slots;
 
-static bool projectile_moved[2];
-static uint16 launch_x, launch_y;
+static bool projectile_moved[2], guest_boomerang_caught;
+static uint16 launch_x, launch_y, last_x, last_y;
 static int launch_slot;
 static uint8 initial_magic;
 
@@ -306,6 +307,8 @@ int __wrap_AncillaAdd_Arrow(uint8 type, uint8 facing, uint8 limit, uint16 x, uin
     assert(ancilla_type[slot] == 9);
     assert(ancilla_x_vel[slot] != 0 || ancilla_y_vel[slot] != 0);
     bow_shots[Coop_IsSimulatingGuest()]++;
+    for (int i = 0; i < 5; i++)
+      arrows_overlap |= i != slot && ancilla_type[i] == 9;
   }
   return slot;
 }
@@ -330,6 +333,20 @@ static void ObserveProjectile(void) {
     } else if (i == launch_slot && launches[player] && (x != launch_x || y != launch_y)) {
       projectile_moved[player] = true;
     }
+    if (i == launch_slot) {
+      last_x = x;
+      last_y = y;
+    }
+  }
+  if (projectile->type == 5 && player && launches[1] && projectile_slots && !occupied) {
+    CoopParty party = Coop_Party();
+    assert(abs((int)party.guest_x - party.x) >= 24);
+    // The previous position should be within one return step of the guest's
+    // catch box and outside the host's catch box.
+    assert(abs((int)last_x + 8 - party.guest_x - 8) <= 16);
+    assert(abs((int)last_y + 8 - party.guest_y - 12) <= 20);
+    assert(abs((int)last_x + 8 - party.x - 8) >= 16);
+    guest_boomerang_caught = !flag_for_boomerang_in_place;
   }
   projectile_slots = occupied;
 }
@@ -371,6 +388,8 @@ static bool RunProjectileFrame(uint16 *input, const char *done_host, const char 
       } else {
         assert(projectile_moved[0] && projectile_moved[1]);
       }
+      if (projectile->type == 5)
+        assert(guest_boomerang_caught);
       if (projectile->type == 2 || projectile->type == 11)
         assert(link_magic_power == initial_magic - 32);
     }
@@ -381,6 +400,12 @@ static bool RunProjectileFrame(uint16 *input, const char *done_host, const char 
   unsigned fire = guest ? GuestFireFrame() : kHostFire;
   // The guest only sends controller input. The host owns all projectile state.
   *input = phase >= fire && phase < fire + 4 ? projectile->input : 0;
+  if (guest && projectile->type == 5) {
+    if (phase >= 120 && phase < 138)
+      *input = 0x40;  // left, away from the host
+    else if (phase >= 143 && phase < 145)
+      *input = 0x10;  // face up before throwing
+  }
   return __real_Coop_Frame(input);
 }
 
@@ -429,6 +454,7 @@ bool __wrap_Coop_Frame(uint16 *input) {
     WriteBackgroundDigest(g_zenv.ppu);
     if (!guest) {
       assert(bow_shots[0] == 1 && bow_shots[1] == 1);
+      assert(arrows_overlap);
       assert(link_num_arrows == 1);
     }
     if (guest) {
@@ -570,10 +596,9 @@ bool __wrap_Coop_Frame(uint16 *input) {
     case 180: case 245: direction = 0x200; break;
     }
   }
-  // Fire through normal controls. The game allows one flying arrow at a time,
-  // so leave enough time for the host shot to hit or leave the room.
+  // Fire the second arrow while the first is still in flight.
   if ((!guest && phase >= 5 && phase < 8) ||
-      (guest && phase >= 112 && phase < 116))
+      (guest && phase >= 39 && phase < 43))
     direction = 2;  // Y
   *input = direction;
   bool ok = __real_Coop_Frame(input);

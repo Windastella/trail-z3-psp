@@ -3,6 +3,7 @@
 #include "zelda_rtl.h"
 #include "variables.h"
 #include "assets.h"
+#include "ancilla.h"
 #include "load_gfx.h"
 #include "player.h"
 #include "player_oam.h"
@@ -18,7 +19,7 @@
 // ammunition, acquired upgrades and story flags always belong to one world.
 typedef struct PlayerState {
   uint8 motion[0x50], action[15], swim[0x30], dash[12], previous[4];
-  uint8 recoil[2], sword_delay, dash_timer, grass, floor, mirror, spin;
+  uint8 recoil[2], sword_delay, dash_timer, grass, floor, mirror, bunny, spin;
 } PlayerState;
 
 typedef struct Loadout {
@@ -168,6 +169,7 @@ static void Viewport_AdoptActiveAsMain(void) {
 }
 
 void Coop_ResetPlayers(void) {
+  Ancilla_CancelGuestProjectiles();
   joined = swapped = have_items = moved = active = arriving = false;
   memset(guest_pad, 0, sizeof(guest_pad));
   coop_guest_input = 0;
@@ -215,6 +217,7 @@ static void PlayerRegisters(PlayerState *p, bool load) {
   FIELD(grass, draw_water_ripples_or_grass);
   FIELD(floor, link_is_on_lower_level);
   FIELD(mirror, link_is_on_lower_level_mirror);
+  FIELD(bunny, link_is_bunny_mirror);
   FIELD(spin, link_spin_attack_step_counter);
 #undef FIELD
 }
@@ -301,8 +304,11 @@ void Coop_BeginPlayers(void) {
     return;
   }
   if (!Playing()) {
-    if (main_module_index != 14)
+    if (main_module_index != 14) {
+      if (joined)
+        Ancilla_CancelGuestProjectiles();
       joined = false;
+    }
     if (main_module_index <= 5)
       have_items = false;
     return;
@@ -425,6 +431,7 @@ void Coop_MoveGuest(void) {
     guest_items = Items();
     Equip(host_items);
     memcpy(g_ram + 0xf0, host_pad, sizeof(host_pad));
+    Ancilla_CancelGuestProjectiles();
     swapped = joined = active = false;
     return;
   }
@@ -578,8 +585,11 @@ void Coop_EndPlayers(void) {
     return;
   }
   if (active && (!Playing() || Room() != start_room || main_module_index != start_module)) {
-    if (main_module_index != 14)
+    if (main_module_index != 14) {
+      if (joined)
+        Ancilla_CancelGuestProjectiles();
       joined = false;
+    }
     active = false;
   }
   if (active && moved) {

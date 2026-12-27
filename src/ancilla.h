@@ -74,6 +74,7 @@ void Ancilla05_Boomerang(int k);
 bool Boomerang_ScreenEdge(int k);
 void Boomerang_StopOffScreen(int k);
 void Boomerang_Terminate(int k);
+void Ancilla_CancelGuestProjectiles(void);
 void Boomerang_Draw(int k);
 void Ancilla06_WallHit(int k);
 void Ancilla_SwordWallHit(int k);

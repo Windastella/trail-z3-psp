@@ -11,6 +11,7 @@
 #include "dungeon.h"
 #include "sprite_main.h"
 #include "assets.h"
+#include "coop.h"
 
 static const uint8 kAncilla_Pflags[68] = {
   0,    8,  0xc, 0x10, 0x10,    4, 0x10, 0x18,    8,    8,    8,    0, 0x14, 0, 0x10, 0x28,
@@ -1251,7 +1252,17 @@ void Ancilla_MoveZ(int k) {  // 8890b7
   ancilla_z_subpixel[k] = t, ancilla_z[k] = t >> 8;
 }
 
-void Ancilla05_Boomerang(int k) {  // 8890fc
+// Type 5 uses the low bits of arr23 for launch direction. Type 9 has no
+// direction data there. Both types use the high bit for thrower ownership.
+enum { kGuestProjectile = 0x80, kCoopBoomerang = 0x40 };
+static const uint8 kBoomerangInputDirection[8] = {8, 4, 2, 1, 9, 5, 10, 6};
+
+static unsigned Boomerang_DirectionMask(int k) {
+  return (ancilla_arr23[k] & kCoopBoomerang)
+      ? kBoomerangInputDirection[(ancilla_arr23[k] >> 1) & 7] : hookshot_effect_index;
+}
+
+static void Boomerang_Update(int k) {
   int hit_spr;
   static const int8 kBoomerang_X0[8] = {0, 0, -8, 8, 8, 8, -8, -8};
   static const int8 kBoomerang_Y0[8] = {-16, 6, 0, 0, -8, 8, -8, 8};
@@ -1274,7 +1285,7 @@ void Ancilla05_Boomerang(int k) {  // 8890fc
       }
       goto exit_and_draw;
     }
-    int j = ancilla_arr23[k] >> 1;
+    int j = (ancilla_arr23[k] >> 1) & 7;
     Ancilla_SetXY(k, link_x_coord + kBoomerang_X0[j], link_y_coord + 8 + kBoomerang_Y0[j]);
     ancilla_aux_timer[k]++;
   }
@@ -1330,15 +1341,41 @@ exit_and_draw:
   Boomerang_Draw(k);
 }
 
+void Ancilla05_Boomerang(int k) {  // 8890fc
+  if (!(ancilla_arr23[k] & kGuestProjectile) || Coop_IsSimulatingGuest()) {
+    Boomerang_Update(k);
+  } else if (Coop_EnterGuest()) {
+    Boomerang_Update(k);
+    Coop_LeaveGuest();
+  } else {
+    // A shared message can temporarily stop gameplay without changing rooms.
+    Boomerang_Draw(k);
+  }
+}
+
+void Ancilla_CancelGuestProjectiles(void) {
+  for (int k = 0; k < 5; k++) {
+    if (!(ancilla_arr23[k] & kGuestProjectile))
+      continue;
+    if (ancilla_type[k] == 5)
+      flag_for_boomerang_in_place = 0;
+    else if (ancilla_type[k] != 9 && ancilla_type[k] != 10)
+      continue;
+    ancilla_type[k] = 0;
+    ancilla_arr23[k] = 0;
+  }
+}
+
 bool Boomerang_ScreenEdge(int k) {  // 88924b
   uint16 x = Ancilla_GetX(k), y = Ancilla_GetY(k);
-  if (hookshot_effect_index & 3) {
-    uint16 t = x + (hookshot_effect_index & 1 ? 16 : 0) - BG2HOFS_copy2;
+  unsigned direction = Boomerang_DirectionMask(k);
+  if (direction & 3) {
+    uint16 t = x + (direction & 1 ? 16 : 0) - BG2HOFS_copy2;
     if (t >= 0x100)
       return true;
   }
-  if (hookshot_effect_index & 12) {
-    uint16 t = y + (hookshot_effect_index & 4 ? 16 : 0) - BG2VOFS_copy2;
+  if (direction & 12) {
+    uint16 t = y + (direction & 4 ? 16 : 0) - BG2VOFS_copy2;
     if (t >= 0xe2)
       return true;
   }
@@ -1372,8 +1409,9 @@ void Boomerang_Draw(int k) {  // 889338
   Ancilla_PrepOamCoord(k, &info);
 
   if (ancilla_item_to_link[k]) {
-    ancilla_floor[k] = link_is_on_lower_level;
-    oam_priority_value = kTagalongLayerBits[link_is_on_lower_level] << 8;
+    if (!(ancilla_arr23[k] & kGuestProjectile) || Coop_IsSimulatingGuest())
+      ancilla_floor[k] = link_is_on_lower_level;
+    oam_priority_value = kTagalongLayerBits[ancilla_floor[k]] << 8;
   }
 
   if (ancilla_objprio[k])
@@ -5804,7 +5842,6 @@ uint8 AncillaAdd_Boomerang(uint8 a, uint8 y) {  // 89820f
   static const uint8 kBoomerang_Tab1[2] = {0x20, 0x60};
   static const uint8 kBoomerang_Tab2[2] = {3, 2};
   static const uint8 kBoomerang_Tab3[4] = {8, 4, 2, 1};
-  static const uint8 kBoomerang_Tab4[8] = {8, 4, 2, 1, 9, 5, 10, 6};
   static const uint8 kBoomerang_Tab5[8] = {2, 3, 3, 2, 2, 3, 3, 3};
   static const int8 kBoomerang_Tab6[8] = {-10, -8, -9, -9, -10, -8, -9, -9};
   static const int8 kBoomerang_Tab7[8] = {-10, 11, 8, -8, -10, 11, 8, -8};
@@ -5830,13 +5867,13 @@ uint8 AncillaAdd_Boomerang(uint8 a, uint8 y) {  // 89820f
   ancilla_H[k] = r0;
 
   uint8 r1 = (joypad1H_last & 0xf) ? (joypad1H_last & 0xf) : kBoomerang_Tab3[link_direction_facing >> 1];
-  hookshot_effect_index = 0;
+  uint8 direction = 0;
 
   if (r1 & 0xc) {
     ancilla_y_vel[k] = r1 & 8 ? -r0 : r0;
     int i = sign8(ancilla_y_vel[k]) ? 0 : 1;
     ancilla_dir[k] = i;
-    hookshot_effect_index = kBoomerang_Tab3[i];
+    direction = kBoomerang_Tab3[i];
   }
   ancilla_S[k] = 0;
 
@@ -5846,14 +5883,18 @@ uint8 AncillaAdd_Boomerang(uint8 a, uint8 y) {  // 89820f
     ancilla_x_vel[k] = (r1 & 2) ? -r0 : r0;
     int i = sign8(ancilla_x_vel[k]) ? 2 : 3;
     ancilla_dir[k] = i;
-    hookshot_effect_index |= kBoomerang_Tab3[i];
+    direction |= kBoomerang_Tab3[i];
   }
 
-  j = FindInByteArray(kBoomerang_Tab4, r1, 8);
+  j = FindInByteArray(kBoomerangInputDirection, r1, 8);
   if (j < 0)
     j = 0;
   ancilla_arr1[k] = kBoomerang_Tab5[j];
   ancilla_arr23[k] = j << 1;
+  if (coop_guest_active)
+    ancilla_arr23[k] |= kCoopBoomerang | (Coop_IsSimulatingGuest() ? kGuestProjectile : 0);
+  else
+    hookshot_effect_index = direction;
   if (button_b_frames >= 9) {
     ancilla_aux_timer[k]++;
   } else {
@@ -6199,12 +6240,22 @@ int AncillaAdd_Arrow(uint8 a, uint8 ax, uint8 ay, uint16 xcoord, uint16 ycoord) 
   scratch_1 = xcoord;
   BYTE(index_of_interacting_tile) = ax;
 
-  if (AncillaAdd_CheckForPresence(a))
+  uint8 owner = Coop_IsSimulatingGuest() ? kGuestProjectile : 0;
+  if (coop_guest_active) {
+    for (int i = 0; i < 5; i++)
+      if (ancilla_type[i] == a && (ancilla_arr23[i] & kGuestProjectile) == owner)
+        return -1;
+  } else if (AncillaAdd_CheckForPresence(a)) {
     return -1;
+  }
 
   int k = AncillaAdd_ArrowFindSlot(a, ay);
 
   if (k >= 0) {
+    // Preserve the original scratch byte in solo saves unless this slot
+    // still carries co-op ownership from a previous arrow.
+    if (coop_guest_active || (ancilla_arr23[k] & kGuestProjectile))
+      ancilla_arr23[k] = owner;
     sound_effect_1 = Link_CalculateSfxPan() | 7;
     ancilla_H[k] = 0;
     ancilla_item_to_link[k] = 8;
@@ -6388,11 +6439,12 @@ void AncillaAdd_BoomerangWallClink(int k) {  // 899478
   static const uint8 kBoomerangWallHit_Tab0[16] = {0, 6, 4, 0, 2, 10, 12, 0, 0, 8, 14, 0, 0, 0, 0, 0};
   boomerang_temp_x = Ancilla_GetX(k);
   boomerang_temp_y = Ancilla_GetY(k);
+  unsigned direction = Boomerang_DirectionMask(k);
   k = Ancilla_AddAncilla(6, 1);
   if (k >= 0) {
     ancilla_item_to_link[k] = 0;
     ancilla_arr3[k] = 1;
-    int j = kBoomerangWallHit_Tab0[hookshot_effect_index] >> 1;
+    int j = kBoomerangWallHit_Tab0[direction] >> 1;
     Ancilla_SetXY(k, boomerang_temp_x + kBoomerangWallHit_X[j], boomerang_temp_y + kBoomerangWallHit_Y[j]);
   }
 }
