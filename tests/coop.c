@@ -22,6 +22,8 @@ static bool guest;
 static unsigned sends;
 static unsigned bow_shots[2];
 static bool arrows_overlap;
+static bool wide_check_pending;
+static bool wide_check_done;
 
 typedef struct ProjectileTest {
   const char *name;
@@ -339,14 +341,46 @@ static void ObserveProjectile(void) {
   projectile_slots = occupied;
 }
 
+// Horizontal span the guest may use, as Coop_MoveGuest computes it: the
+// 256-wide window plus the side space the host viewport renders.
+static void GuestViewportBounds(int *left, int *right) {
+  int extra_left, extra_right, extra_bottom;
+  int side = (int)g_zenv.ppu->extraLeftRight;
+  ZeldaGetPpuSideSpace(&extra_left, &extra_right, &extra_bottom);
+  *left = -IntMin(IntMax(extra_left, 0), side);
+  *right = 256 + IntMin(IntMax(extra_right, 0), side);
+}
+
 void __real_Coop_EndPlayers(void);
 void __wrap_Coop_EndPlayers(void) {
   // Force an offscreen position before the host prepares the frame.
   bool displaced = Coop_StateTick() == 30;
+  // A guest inside the wide side space must stay where it is. Retried until a
+  // settled overworld frame, after both background digests were compared.
+  bool wide = wide_check_pending && !wide_check_done &&
+              main_module_index == 9 && !submodule_index;
+  bool wide_placed = false;
+  int wide_x = 0;
   if (displaced) {
     assert(Coop_EnterGuest());
-    link_x_coord = BG2HOFS_copy2 + 256;
+    int left, right;
+    GuestViewportBounds(&left, &right);
+    link_x_coord = BG2HOFS_copy2 + right;
     Coop_LeaveGuest();
+  } else if (wide) {
+    if (!Coop_EnterGuest()) {
+      wide = false;  // try again on the next settled frame
+    } else {
+      int left, right;
+      GuestViewportBounds(&left, &right);
+      int x = right > 256 ? right - 1 : left;
+      assert(x < 0 || x >= 256);  // outside the 4:3 window
+      wide_x = BG2HOFS_copy2 + x;
+      link_x_coord = wide_x;
+      link_y_coord = BG2VOFS_copy2 + 112;
+      Coop_LeaveGuest();
+      wide_placed = true;
+    }
   }
   __real_Coop_EndPlayers();
   ObserveProjectile();
@@ -354,6 +388,17 @@ void __wrap_Coop_EndPlayers(void) {
     CoopParty party = Coop_Party();
     assert(party.guest_x == party.x && party.guest_y == party.y);
     assert(g_zenv.ppu->player2Count > 0);
+  }
+  if (wide && wide_placed) {
+    CoopParty party = Coop_Party();
+    if (party.guest_x == wide_x) {
+      assert(party.guest_y == BG2VOFS_copy2 + 112);
+      assert(g_zenv.ppu->player2Count > 0);
+      wide_check_done = true;
+    } else {
+      // A re-arrival snaps the guest onto the host; retry on the next frame.
+      assert(party.guest_x == party.x);
+    }
   }
 }
 
@@ -547,6 +592,10 @@ bool __wrap_Coop_Frame(uint16 *input) {
       arrival = tick;
     if (arrival && tick == arrival + 60)
       WriteOverworldDigest(g_zenv.ppu);
+    // After both digests and the host's menus, place the guest in the wide
+    // side space on the next settled overworld frame.
+    if (arrival && tick >= arrival + 300)
+      wide_check_pending = true;
     if (Coop_HostMenuPaused()) {
       CoopParty party = Coop_Party();
       if (paused_submodule != submodule_index) {
@@ -568,6 +617,7 @@ bool __wrap_Coop_Frame(uint16 *input) {
       assert(saw_native_inventory && host_pause_frames > 10);
       assert(host_map_pause_frames > 10 && wide_map_tick != 0 && saw_map_exit);
       assert(Coop_Party().host_item == 1 && Coop_Party().guest_item == 2);
+      assert(wide_check_done);
       TouchFile(done_host);
     }
     if (FileExists(done_guest)) {

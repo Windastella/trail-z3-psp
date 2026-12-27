@@ -26,7 +26,6 @@ TRAIL is still in beta, and the known issues listed in the 0.6.0 release still a
   - The guest has no music or sound effects.
   - Dialogue boxes and message text are not displayed on the guest.
   - The Master Sword pedestal scene shows a corrupted screen on the guest.
-  - Player 2's horizontal movement clamp covers only the 256-pixel 4:3 area instead of the full PSP viewport.
 
 ## **Installation**
 

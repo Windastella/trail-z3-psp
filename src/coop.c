@@ -357,12 +357,27 @@ void Coop_BeginPlayers(void) {
   active = true;
 }
 
+// Horizontal span the shared host viewport renders, relative to the host
+// camera: the 256-wide SNES window plus the side space the PPU is allowed to
+// draw. Uses the same source and clamp as the streamed extra_left/extra_right
+// and PpuSetExtraSideSpace, so it matches what the guest sees on screen.
+// Must be called with the host viewport selected.
+static void GuestViewportHorizontalBounds(int *left, int *right) {
+  int extra_left, extra_right, extra_bottom;
+  int side = (int)g_zenv.ppu->extraLeftRight;
+  ZeldaGetPpuSideSpace(&extra_left, &extra_right, &extra_bottom);
+  *left = -IntMin(IntMax(extra_left, 0), side);
+  *right = 256 + IntMin(IntMax(extra_right, 0), side);
+}
+
 // Called with Player 2's registers live and the host's camera selected.
 static bool RecoverGuestOutsideViewport(void) {
   int x = (int16)(link_x_coord - BG2HOFS_copy2);
   int y = (int16)(link_y_coord - BG2VOFS_copy2);
   int height = (g_zenv.ppu->renderFlags & kPpuRenderFlags_Height240) ? 240 : 224;
-  if ((unsigned)x < 256 && (unsigned)y < (unsigned)height)
+  int left, right;
+  GuestViewportHorizontalBounds(&left, &right);
+  if (x >= left && x < right && (unsigned)y < (unsigned)height)
     return false;
 
   // Restore the host's location and movement state while retaining Player 2's
@@ -391,6 +406,8 @@ void Coop_MoveGuest(void) {
     return;
   }
   int camera_x = BG2HOFS_copy2, camera_y = BG2VOFS_copy2;
+  int clamp_left, clamp_right;
+  GuestViewportHorizontalBounds(&clamp_left, &clamp_right);
   // Simulate the guest in its own viewport.
   Viewport_Select(kViewport_Guest);
   bool overworld = !player_is_indoors;
@@ -407,7 +424,7 @@ void Coop_MoveGuest(void) {
     int height = (g_zenv.ppu->renderFlags & kPpuRenderFlags_Height240) ? 240 : 224;
     int x = (int16)(link_x_coord - camera_x);
     int y = (int16)(link_y_coord - camera_y);
-    int clamped_x = IntMin(IntMax(x, 0), 255);
+    int clamped_x = IntMin(IntMax(x, clamp_left), clamp_right - 1);
     int clamped_y = IntMin(IntMax(y, 0), height - 1);
     if (clamped_x != x) {
       link_x_coord = camera_x + clamped_x;

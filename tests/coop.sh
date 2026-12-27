@@ -17,7 +17,7 @@ run_pair() {
     mkdir -p "$run/$peer/saves"
     ln -s "$PWD/saves/ref" "$run/$peer/saves/ref"
     ln -s "$PWD/zelda3_assets.dat" "$run/$peer/"
-    printf '[General]\n[Graphics]\nOutputMethod = SDL-Software\n[Sound]\nEnableAudio = 0\n' >"$run/$peer/zelda3.ini"
+    printf '[General]\nExtendedAspectRatio = 16:9\n[Graphics]\nOutputMethod = SDL-Software\n[Sound]\nEnableAudio = 0\n' >"$run/$peer/zelda3.ini"
   done
   printf '*' >"$run/host/saves/sram.dat"
   truncate -s 8192 "$run/host/saves/sram.dat"

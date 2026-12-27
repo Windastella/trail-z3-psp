@@ -266,8 +266,10 @@ single resolver invoked from the host's normal gameplay tick:
 2. Run the guest player update from `coop_guest_input` using the existing
    `Coop_EnterGuest` / `Link_Main` / `Coop_LeaveGuest` player-register swap, but
    with the host's single camera/scroll (no `MapScroll`, no `Viewport_Select`).
-3. **Clamp normal movement** at the edge of the host viewport:
-   - `x ∈ [BG2HOFS_copy2, BG2HOFS_copy2 + 255]`
+3. **Clamp normal movement** at the edge of the host viewport, including the
+   side space the PPU renders (`ZeldaGetPpuSideSpace` clamped to
+   `ppu->extraLeftRight`, the same values streamed as `extra_left`/`extra_right`):
+   - `x ∈ [BG2HOFS_copy2 + left, BG2HOFS_copy2 + 256 + right - 1]`
    - `y ∈ [BG2VOFS_copy2, BG2VOFS_copy2 + height - 1]`
    - Clamp the player position and zero velocity on the blocked axis.
    - Recompute bounds each tick as the host scrolls.
@@ -612,11 +614,10 @@ are fixed yet.
   and any effect-only upload are not in the stream. Capture a host/guest frame
   pair in the scene to confirm which layer is corrupt before changing the
   state frame.
-- **Player 2 horizontal clamp is 4:3 sized.** `Coop_MoveGuest` clamps the
-  guest to `[camera_x, camera_x + 255]` (`coop.c:406-420`) and
-  `RecoverGuestOutsideViewport` treats `x >= 256` as out of view
-  (`coop.c:361-374`), while the PSP viewport is
-  `256 + 2*extraLeftRight` = 424 px wide (`main.c:392`,
-  `ppu->extraLeftRight = 84`). `ClipPlayerOam` already uses `256 + side`
-  (`coop.c:461-475`), so the clamp and the recovery check should use the same
-  `extraLeftRight` bounds.
+- **Player 2 horizontal clamp is 4:3 sized.** Fixed 2026-12-27: the clamp and
+  the out-of-viewport recovery in `Coop_MoveGuest` now use
+  `GuestViewportHorizontalBounds` (`ZeldaGetPpuSideSpace` clamped to
+  `ppu->extraLeftRight`), the same bounds the streamed `extra_left`/`extra_right`
+  and `PpuSetExtraSideSpace` use, so Player 2 can use the full 424x240 PSP
+  viewport. `tests/coop.sh` now runs at 16:9 and checks that a guest inside the
+  side space is neither clamped nor teleported.
